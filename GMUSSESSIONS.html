@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ГМУ-О-23/1</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+        }
+        body {
+            background: var(--tg-theme-bg-color, #f8fafc);
+            color: var(--tg-theme-text-color, #0a1e2f);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            padding: 1rem;
+            margin: 0;
+        }
+        .container {
+            max-width: 1000px;
+            width: 100%;
+            background: var(--tg-theme-secondary-bg-color, white);
+            border-radius: 28px;
+            padding: 1.5rem;
+            box-shadow: 0 20px 40px -12px rgba(0,0,0,0.15);
+        }
+        h1 {
+            font-size: 1.7rem;
+            font-weight: 600;
+            color: var(--tg-theme-text-color, #0a1e2f);
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            flex-wrap: wrap;
+        }
+        .subhead {
+            color: var(--tg-theme-hint-color, #2c3e50);
+            font-size: 0.95rem;
+            background: var(--tg-theme-secondary-bg-color, #f1f5f9);
+            display: inline-block;
+            padding: 0.25rem 1rem;
+            border-radius: 40px;
+            margin-bottom: 1.5rem;
+        }
+        .exam-grid {
+            display: flex;
+            flex-direction: column;
+            gap: 0.6rem;
+        }
+        .exam-card {
+            background: var(--tg-theme-secondary-bg-color, #ffffff);
+            border-radius: 16px;
+            padding: 0.8rem 1rem;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            border: 1px solid var(--tg-theme-section-border-color, #e9edf2);
+            gap: 0.5rem;
+        }
+        .exam-info {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: baseline;
+            gap: 0.3rem 0.8rem;
+            flex: 2 1 280px;
+        }
+        .exam-date {
+            font-weight: 600;
+            font-size: 0.9rem;
+            background: var(--tg-theme-section-header-bg-color, #eef4fa);
+            padding: 0.15rem 0.7rem;
+            border-radius: 30px;
+            white-space: nowrap;
+        }
+        .exam-time {
+            font-weight: 500;
+            font-size: 0.85rem;
+            background: var(--tg-theme-section-header-bg-color, #e2ecf7);
+            padding: 0.15rem 0.7rem;
+            border-radius: 30px;
+        }
+        .exam-name {
+            font-weight: 500;
+            font-size: 0.95rem;
+            color: var(--tg-theme-text-color, #0c233a);
+            word-break: break-word;
+        }
+        .exam-teacher {
+            font-size: 0.8rem;
+            background: var(--tg-theme-section-header-bg-color, #f0f4fa);
+            padding: 0.1rem 0.6rem;
+            border-radius: 30px;
+        }
+        .exam-room {
+            font-size: 0.8rem;
+            background: var(--tg-theme-section-header-bg-color, #eaf0f6);
+            padding: 0.1rem 0.6rem;
+            border-radius: 30px;
+        }
+        .badge-consult {
+            font-size: 0.65rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            background: var(--tg-theme-section-header-bg-color, #e7edf6);
+            padding: 0.1rem 0.6rem;
+            border-radius: 30px;
+        }
+        .grade-area {
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+            flex-wrap: wrap;
+        }
+        .grade-select {
+            background: var(--tg-theme-bg-color, white);
+            border: 1px solid var(--tg-theme-section-border-color, #cbdae7);
+            border-radius: 40px;
+            padding: 0.25rem 0.8rem;
+            font-weight: 500;
+            font-size: 0.9rem;
+            color: var(--tg-theme-text-color, #1a3349);
+            cursor: pointer;
+            outline: none;
+            min-width: 85px;
+        }
+        .grade-select:focus {
+            border-color: var(--tg-theme-button-color, #2b6a9e);
+            box-shadow: 0 0 0 3px rgba(43, 106, 158, 0.15);
+        }
+        .grade-badge {
+            font-weight: 500;
+            background: var(--tg-theme-section-header-bg-color, #d7e3ef);
+            padding: 0.15rem 0.8rem;
+            border-radius: 40px;
+            font-size: 0.85rem;
+            min-width: 35px;
+            text-align: center;
+        }
+        .save-btn {
+            background: var(--tg-theme-button-color, #1b4b6e);
+            color: var(--tg-theme-button-text-color, white);
+            border: none;
+            padding: 0.25rem 0.9rem;
+            border-radius: 40px;
+            font-weight: 500;
+            font-size: 0.75rem;
+            cursor: pointer;
+            transition: 0.15s;
+        }
+        .save-btn:active {
+            transform: scale(0.95);
+            opacity: 0.8;
+        }
+        .reset-btn {
+            background: var(--tg-theme-destructive-text-color, #d1dbe7);
+            color: var(--tg-theme-text-color, #1d3347);
+            border: none;
+            padding: 0.25rem 0.9rem;
+            border-radius: 40px;
+            font-weight: 450;
+            font-size: 0.8rem;
+            cursor: pointer;
+        }
+        .footer-actions {
+            margin-top: 1.5rem;
+            display: flex;
+            justify-content: flex-end;
+            gap: 0.8rem;
+            flex-wrap: wrap;
+            border-top: 1px solid var(--tg-theme-section-border-color, #dfe7ef);
+            padding-top: 1.2rem;
+        }
+        .toast-msg {
+            background: var(--tg-theme-button-color, #1d3b55);
+            color: var(--tg-theme-button-text-color, white);
+            padding: 0.3rem 1.2rem;
+            border-radius: 60px;
+            font-size: 0.85rem;
+            opacity: 0;
+            transition: 0.2s;
+            pointer-events: none;
+        }
+        .toast-msg.show {
+            opacity: 1;
+        }
+        .user-info {
+            font-size: 0.8rem;
+            color: var(--tg-theme-hint-color, #3c5b77);
+            background: var(--tg-theme-secondary-bg-color, #eef3f9);
+            padding: 0.2rem 1rem;
+            border-radius: 40px;
+            display: inline-block;
+        }
+        @media (max-width: 650px) {
+            .container { padding: 1rem; }
+            .exam-card { flex-direction: column; align-items: stretch; }
+            .grade-area { justify-content: flex-start; }
+        }
+    </style>
+</head>
+<body>
+<div class="container" id="app">
+    <div style="display: flex; justify-content: space-between; flex-wrap: wrap; align-items: flex-start; gap: 0.5rem;">
+        <div>
+            <h1>📘 ГМУ-О-23/1</h1>
+            <div class="subhead">Экзамены + консультации</div>
+        </div>
+        <div style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
+            <span class="user-info" id="userDisplay">👤 Загрузка...</span>
+            <span class="user-info" id="countDisplay">0 событий</span>
+        </div>
+    </div>
+
+    <div class="exam-grid" id="examList"></div>
+
+    <div class="footer-actions">
+        <button class="reset-btn" id="resetAllBtn">🗑️ Сбросить</button>
+        <button class="reset-btn" id="shareBtn" style="background: var(--tg-theme-button-color, #2b6a9e); color: white;">📤 Поделиться</button>
+        <span id="toastMessage" class="toast-msg">✓ Сохранено</span>
+    </div>
+</div>
+<script>
+    (function() {
+        // ---- Telegram Web App ----
+        const tg = window.Telegram.WebApp;
+        tg.expand(); // Раскрываем на весь экран
+        tg.ready(); // Сообщаем, что приложение готово
+
+        // Показываем пользователя
+        const user = tg.initDataUnsafe?.user;
+        if (user) {
+            document.getElementById('userDisplay').textContent = `👤 ${user.first_name} ${user.last_name || ''}`;
+        } else {
+            document.getElementById('userDisplay').textContent = '👤 Гость';
+        }
+
+        // ---- Данные событий ----
+        const eventsData = [
+            { date: '10.06.2026', time: '17:15', name: 'Организация и предоставление государственных и муниципальных услуг (консультация)', teacher: 'Егоров Я.А.', room: 'ауд. 9', isConsultation: true },
+            { date: '11.06.2026', time: '17:15', name: 'Организация и предоставление государственных и муниципальных услуг', teacher: 'Егоров Я.А.', room: 'ауд. 9', isConsultation: false },
+            { date: '15.06.2026', time: '15:45', name: 'Управление изменениями в организации (консультация)', teacher: 'Лапин А.Е.', room: 'ауд.9', isConsultation: true },
+            { date: '16.06.2026', time: '15:45', name: 'Управление изменениями в организации', teacher: 'Лапин А.Е.', room: 'ауд.9', isConsultation: false },
+            { date: '23.06.2026', time: '11:00', name: 'Регулирование цен и тарифов (консультация)', teacher: 'Айнуллова Д.Г.', room: 'ауд.9', isConsultation: true },
+            { date: '24.06.2026', time: '11:00', name: 'Регулирование цен и тарифов', teacher: 'Айнуллова Д.Г.', room: 'ауд.9', isConsultation: false },
+            { date: '26.06.2026', time: '11:00', name: 'Основы государственного муниципального управления (консультация)', teacher: 'Нечаева О.В.', room: 'ауд.4', isConsultation: true },
+            { date: '29.06.2026', time: '11:00', name: 'Основы государственного муниципального управления', teacher: 'Нечаева О.В.', room: 'ауд.4', isConsultation: false }
+        ];
+
+        // ---- Хранилище ----
+        const STORAGE_KEY = 'GMU_O_23_1_events';
+        let gradeMap = new Map();
+
+        function loadGrades() {
+            try {
+                const stored = localStorage.getItem(STORAGE_KEY);
+                if (stored) {
+                    const parsed = JSON.parse(stored);
+                    if (typeof parsed === 'object' && parsed !== null) {
+                        gradeMap = new Map(Object.entries(parsed));
+                        for (let key of gradeMap.keys()) {
+                            if (isNaN(Number(key)) || Number(key) < 0 || Number(key) >= eventsData.length) {
+                                gradeMap.delete(key);
+                            }
+                        }
+                    }
+                }
+            } catch (_) {}
+        }
+
+        function saveGradesImmediate() {
+            const obj = Object.fromEntries(gradeMap);
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(obj));
+            showToast('✓ Сохранено');
+        }
+
+        // ---- Рендер ----
+        function renderEvents() {
+            const container = document.getElementById('examList');
+            if (!container) return;
+            container.innerHTML = '';
+            document.getElementById('countDisplay').textContent = `${eventsData.length} событий`;
+
+            eventsData.forEach((event, index) => {
+                const card = document.createElement('div');
+                card.className = 'exam-card';
+
+                const infoDiv = document.createElement('div');
+                infoDiv.className = 'exam-info';
+
+                const dateSpan = document.createElement('span');
+                dateSpan.className = 'exam-date';
+                dateSpan.textContent = event.date;
+
+                const timeSpan = document.createElement('span');
+                timeSpan.className = 'exam-time';
+                timeSpan.textContent = event.time;
+
+                const nameSpan = document.createElement('span');
+                nameSpan.className = 'exam-name';
+                nameSpan.textContent = event.name;
+
+                const teacherSpan = document.createElement('span');
+                teacherSpan.className = 'exam-teacher';
+                teacherSpan.textContent = event.teacher;
+
+                const roomSpan = document.createElement('span');
+                roomSpan.className = 'exam-room';
+                roomSpan.textContent = event.room;
+
+                if (event.isConsultation) {
+                    const consultBadge = document.createElement('span');
+                    consultBadge.className = 'badge-consult';
+                    consultBadge.textContent = '📋 консультация';
+                    infoDiv.appendChild(consultBadge);
+                }
+
+                infoDiv.appendChild(dateSpan);
+                infoDiv.appendChild(timeSpan);
+                infoDiv.appendChild(nameSpan);
+                infoDiv.appendChild(teacherSpan);
+                infoDiv.appendChild(roomSpan);
+
+                const gradeDiv = document.createElement('div');
+                gradeDiv.className = 'grade-area';
+
+                const select = document.createElement('select');
+                select.className = 'grade-select';
+
+                let options = [];
+                if (event.isConsultation) {
+                    options = ['—', 'Присутствовал', 'Не присутствовал'];
+                } else {
+                    options = ['—', '2', '3', '4', '5'];
+                }
+
+                options.forEach(val => {
+                    const opt = document.createElement('option');
+                    opt.value = val;
+                    opt.textContent = val === '—' ? '·' : val;
+                    select.appendChild(opt);
+                });
+
+                const currentVal = gradeMap.get(String(index)) || '—';
+                select.value = currentVal;
+
+                const badge = document.createElement('span');
+                badge.className = 'grade-badge';
+                badge.textContent = currentVal === '—' ? '–' : currentVal;
+
+                const saveBtn = document.createElement('button');
+                saveBtn.className = 'save-btn';
+                saveBtn.textContent = '💾 Сохранить';
+
+                select.addEventListener('change', function() {
+                    const val = this.value;
+                    badge.textContent = val === '—' ? '–' : val;
+                    gradeMap.set(String(index), val);
+                    saveGradesImmediate();
+                });
+
+                saveBtn.addEventListener('click', function(e) {
+                    e.stopPropagation();
+                    const val = select.value;
+                    badge.textContent = val === '—' ? '–' : val;
+                    gradeMap.set(String(index), val);
+                    saveGradesImmediate();
+                });
+
+                gradeDiv.appendChild(select);
+                gradeDiv.appendChild(badge);
+                gradeDiv.appendChild(saveBtn);
+
+                card.appendChild(infoDiv);
+                card.appendChild(gradeDiv);
+                container.appendChild(card);
+            });
+        }
+
+        // ---- Toast ----
+        let toastTimer = null;
+        function showToast(msg) {
+            const el = document.getElementById('toastMessage');
+            if (!el) return;
+            el.textContent = msg;
+            el.classList.add('show');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                el.classList.remove('show');
+            }, 1800);
+        }
+
+        // ---- Сброс ----
+        function resetAll() {
+            if (!confirm('Сбросить все отметки?')) return;
+            gradeMap.clear();
+            const selects = document.querySelectorAll('.grade-select');
+            const badges = document.querySelectorAll('.grade-badge');
+            selects.forEach((sel, i) => {
+                sel.value = '—';
+                if (badges[i]) badges[i].textContent = '–';
+                gradeMap.set(String(i), '—');
+            });
+            saveGradesImmediate();
+            renderEvents();
+            showToast('🗑️ Сброшено');
+        }
+
+        // ---- Поделиться ----
+        function shareResults() {
+            let text = '📊 *ГМУ-О-23/1 · Результаты*\n\n';
+            eventsData.forEach((event, index) => {
+                const val = gradeMap.get(String(index)) || '—';
+                const status = event.isConsultation ? '📋' : '📝';
+                text += `${status} ${event.date} ${event.time} — ${event.name}\n`;
+                text += `   ➜ ${val === '—' ? 'не отмечено' : val}\n\n`;
+            });
+            
+            if (tg) {
+                tg.sendData(JSON.stringify({ type: 'share', data: text }));
+                tg.close();
+            } else {
+                // Если не в Telegram, копируем в буфер
+                navigator.clipboard.writeText(text).then(() => {
+                    showToast('📋 Скопировано в буфер');
+                });
+            }
+        }
+
+        // ---- Инициализация ----
+        function init() {
+            loadGrades();
+            renderEvents();
+            document.getElementById('resetAllBtn').addEventListener('click', resetAll);
+            document.getElementById('shareBtn').addEventListener('click', shareResults);
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', init);
+        } else {
+            init();
+        }
+    })();
+</script>
+</body>
+</html>

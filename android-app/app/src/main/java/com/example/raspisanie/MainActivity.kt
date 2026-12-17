@@ -346,7 +346,7 @@ fun RaspisanieApp(
                     else it.type == ScheduleEntryType.LESSON && it.weekType == selectedWeek
                 )
             }
-            scheduleItems = (replaced + importedParsed).distinctBy { "${it.groupName}_${it.type}_${it.weekType}_${it.date}_${it.startTime}_${it.title}" }
+            scheduleItems = (replaced + importedParsed).distinctBy { "${it.groupName}_${it.id}" }
             importedFilesCount += 1
             Toast.makeText(context, "Группа $group: загружено записей: ${parsed.size}", Toast.LENGTH_SHORT).show()
         } else {
@@ -905,7 +905,7 @@ fun RaspisanieApp(
                     scheduleItems = scheduleItems.map { item ->
                         if (item.id == editing.id && item.groupName == editing.groupName) item.copy(
                             weekType = week, dayOfWeek = date.dayOfWeek, date = date,
-                            startTime = start, endTime = end, title = title, roomOrNote = room
+                            startTime = start, endTime = end, title = title, roomOrNote = room, source = "MANUAL"
                         ) else item
                     }
                 } else {

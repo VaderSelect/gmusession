@@ -36,8 +36,7 @@ internal object XlsxScheduleImporter {
 
         val rowRegex = Regex("<row\\b[^>]*>(.*?)</row>", setOf(RegexOption.DOT_MATCHES_ALL))
         val cellRegex = Regex("<c\\b([^>]*)>(.*?)</c>", setOf(RegexOption.DOT_MATCHES_ALL))
-        val attrRef = Regex("""\\br="([A-Z]+)[0-9]+" """.trim())
-        val attrType = Regex("""\\bt="([^"]+)"""")
+        val attrType = Regex("\\b t=\\"([^\\"]+)\\"".replace(" ", ""))
         val valueRegex = Regex("<v>(.*?)</v>", setOf(RegexOption.DOT_MATCHES_ALL))
         val inlineRegex = Regex("<t[^>]*>(.*?)</t>", setOf(RegexOption.DOT_MATCHES_ALL))
 
@@ -45,7 +44,7 @@ internal object XlsxScheduleImporter {
             val cells = mutableMapOf<Int, String>()
             cellRegex.findAll(rowMatch.groupValues[1]).forEach { cell ->
                 val attrs = cell.groupValues[1]
-                val ref = Regex("""\\br="([A-Z]+)[0-9]+"""").find(attrs)?.groupValues?.get(1) ?: return@forEach
+                val ref = Regex("\\br=\\"([A-Z]+)[0-9]+\\"").find(attrs)?.groupValues?.get(1) ?: return@forEach
                 val col = columnIndex(ref)
                 val type = attrType.find(attrs)?.groupValues?.get(1)
                 val body = cell.groupValues[2]
@@ -91,14 +90,14 @@ internal object XlsxScheduleImporter {
     }
 
     private fun parseExcelDate(raw: String): LocalDate? {
-        LocalDate.parseOrNull(raw)?.let { return it }
+        runCatching { LocalDate.parse(raw.trim()) }.getOrNull()?.let { return it }
         val serial = raw.toDoubleOrNull() ?: return null
         if (serial < 1.0 || serial > 100000.0) return null
         return LocalDate.of(1899, 12, 30).plusDays(serial.toLong())
     }
 
     private fun parseExcelTime(raw: String): LocalTime? {
-        LocalTime.parseOrNull(raw)?.let { return it }
+        runCatching { LocalTime.parse(raw.trim()) }.getOrNull()?.let { return it }
         val fraction = raw.toDoubleOrNull() ?: return null
         if (fraction < 0.0 || fraction >= 1.0) return null
         val seconds = (fraction * 86400.0).toLong().coerceIn(0, 86399)
@@ -115,9 +114,4 @@ internal object XlsxScheduleImporter {
         value.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
             .replace("&quot;", "\"").replace("&apos;", "'")
 
-    private fun LocalDate.Companion.parseOrNull(value: String): LocalDate? =
-        runCatching { LocalDate.parse(value.trim()) }.getOrNull()
-
-    private fun LocalTime.Companion.parseOrNull(value: String): LocalTime? =
-        runCatching { LocalTime.parse(value.trim()) }.getOrNull()
 }

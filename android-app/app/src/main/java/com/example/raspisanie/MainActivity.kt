@@ -40,6 +40,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -57,6 +58,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 
 /**
  * Единый файл проекта Android-приложения «Расписание» (Jetpack Compose).
@@ -109,7 +111,14 @@ class MainActivity : ComponentActivity() {
             var themeColor by remember { mutableIntStateOf(AppStorage.loadThemeColor(this@MainActivity)) }
             var darkTheme by remember { mutableStateOf(AppStorage.loadDarkTheme(this@MainActivity)) }
             RaspisanieTheme(themeColor = themeColor, darkTheme = darkTheme) {
-                RaspisanieApp(
+                var showSplash by remember { mutableStateOf(true) }
+                LaunchedEffect(Unit) {
+                    delay(1200)
+                    showSplash = false
+                }
+                if (showSplash) {
+                    RaspisanieSplashScreen()
+                } else RaspisanieApp(
                     themeColor = themeColor,
                     onThemeColorChange = {
                         themeColor = it
@@ -122,6 +131,46 @@ class MainActivity : ComponentActivity() {
                     }
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun RaspisanieSplashScreen() {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        Color(0xFF9AD65D),
+                        Color(0xFF27B8D0),
+                        Color(0xFF287BE6),
+                        Color(0xFFFFC45A),
+                        Color(0xFFEF5B76)
+                    )
+                )
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            Card(
+                modifier = Modifier.size(184.dp),
+                shape = RoundedCornerShape(42.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFF4F9FF)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 16.dp)
+            ) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.CalendarMonth,
+                        contentDescription = null,
+                        modifier = Modifier.size(126.dp),
+                        tint = Color(0xFF287BE6)
+                    )
+                }
+            }
+            Text("Расписание", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = Color.White)
+            Text("Твой учебный день под контролем", style = MaterialTheme.typography.bodyMedium, color = Color.White)
         }
     }
 }

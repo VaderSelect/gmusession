@@ -46,6 +46,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import androidx.compose.runtime.LaunchedEffect
 
 /**
  * Единый файл проекта Android-приложения «Расписание» (Jetpack Compose).
@@ -120,30 +121,31 @@ fun RaspisanieApp() {
 
     // Опорный понедельник семестра для определения 1-й / 2-й недели
     var semesterStartMonday by remember {
-        mutableStateOf(today.with(DayOfWeek.MONDAY))
+        mutableStateOf(AppStorage.loadSemesterStart(context) ?: today.with(DayOfWeek.MONDAY))
     }
 
-    var selectedWeek by remember { mutableStateOf(1) }
-    var sessionMode by remember { mutableStateOf(false) }
+    var selectedWeek by remember { mutableStateOf(AppStorage.loadSelectedWeek(context)) }
+    var sessionMode by remember { mutableStateOf(AppStorage.loadSessionMode(context)) }
     var selectedTab by remember { mutableStateOf(0) } // 0: Расписание, 1: Задания/ДЗ, 2: Экзамены/Сессия
 
     var scheduleItems by remember {
-        mutableStateOf(createSampleSchedule(today))
+        mutableStateOf(AppStorage.loadSchedule(context))
     }
 
     var homeworkTasks by remember {
-        mutableStateOf(
-            listOf(
-                HomeworkTask(1, "Математический анализ", "Решить типовой расчет №4, задачи 1–12", today.plusDays(2), false),
-                HomeworkTask(2, "Базы данных", "Подготовить ER-диаграмму и SQL-скрипт", today.plusDays(4), false),
-                HomeworkTask(3, "Английский язык", "Выучить лексику к модулю 3 и сделать упр. 5", today.plusDays(1), true)
-            )
-        )
+        mutableStateOf(AppStorage.loadHomework(context))
     }
+
+    LaunchedEffect(scheduleItems) { AppStorage.saveSchedule(context, scheduleItems) }
+    LaunchedEffect(homeworkTasks) { AppStorage.saveHomework(context, homeworkTasks) }
+    LaunchedEffect(semesterStartMonday) { AppStorage.saveSemesterStart(context, semesterStartMonday) }
+    LaunchedEffect(selectedWeek) { AppStorage.saveSelectedWeek(context, selectedWeek) }
+    LaunchedEffect(sessionMode) { AppStorage.saveSessionMode(context, sessionMode) }
 
     var showAddExamDialog by remember { mutableStateOf(false) }
     var showAddTaskDialog by remember { mutableStateOf(false) }
-    var importedFilesCount by remember { mutableStateOf(0) }
+    var importedFilesCount by remember { mutableStateOf(AppStorage.loadImportedFilesCount(context)) }
+    LaunchedEffect(importedFilesCount) { AppStorage.saveImportedFilesCount(context, importedFilesCount) }
 
     // Запрос разрешений на чтение/запись календаря Android
     val calendarPermissionLauncher = rememberLauncherForActivityResult(

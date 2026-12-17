@@ -70,7 +70,7 @@ internal object XlsxScheduleImporter {
             val slot = cells[1].orEmpty()
             val title = cells[groupCol].orEmpty().trim()
             if (title.isBlank() || title == "." || slot.isBlank()) return@mapNotNull null
-            val times = Regex("(\\d{1,2}[:.]\\d{2})\\s*[-–—]\\s*(\\d{1,2}[:.]\\d{2})").find(slot)
+            val times = Regex("(\d{1,2}[:.]\d{2})\\s*[-–—]\\s*(\d{1,2}[:.]\d{2})").find(slot)
                 ?: return@mapNotNull null
             val start = parseTime(times.groupValues[1]) ?: return@mapNotNull null
             val end = parseTime(times.groupValues[2]) ?: return@mapNotNull null
@@ -107,7 +107,7 @@ internal object XlsxScheduleImporter {
 
         return rows.filterKeys { it > header.key }.toSortedMap().mapNotNull { (_, cells) ->
             val rawDate = cells[0].orEmpty()
-            val dateMatch = Regex("(\\d{2})[.](\\d{2})[.](\\d{4})").find(rawDate)
+            val dateMatch = Regex("(\d{2})[.](\d{2})[.](\d{4})").find(rawDate)
                 ?: return@mapNotNull null
             val day = dateMatch.groupValues[1].toIntOrNull() ?: return@mapNotNull null
             val month = dateMatch.groupValues[2].toIntOrNull() ?: return@mapNotNull null
@@ -117,11 +117,11 @@ internal object XlsxScheduleImporter {
             val date = runCatching { LocalDate.of(year, month, day) }.getOrNull() ?: return@mapNotNull null
             val text = cells[groupCol].orEmpty().trim()
             if (text.isBlank() || text == "." || text == "-") return@mapNotNull null
-            val timeMatch = Regex("(\\d{1,2})[.:](\\d{2})").find(text)
+            val timeMatch = Regex("(\d{1,2})[.:](\d{2})").find(text)
             val start = timeMatch?.let { parseTime(it.value) } ?: LocalTime.of(9, 0)
             val end = start.plusHours(1)
             val title = text
-                .replaceFirst(Regex("^\\s*\\d{1,2}[.:]\\d{2}\\s*"), "")
+                .replaceFirst(Regex("^\\s*\d{1,2}[.:]\d{2}\\s*"), "")
                 .ifBlank { "Экзаменационное мероприятие" }
             ScheduleItem(
                 id = stableId(date, start, title),
@@ -139,11 +139,11 @@ internal object XlsxScheduleImporter {
 
     private fun parseRows(xml: String, shared: List<String>): Map<Int, Map<Int, String>> {
         val result = linkedMapOf<Int, Map<Int, String>>()
-        val rowRegex = Regex("<row\\b[^>]*>(.*?)</row>", setOf(RegexOption.DOT_MATCHES_ALL))
-        val cellRegex = Regex("<c\\b([^>]*)>(.*?)</c>", setOf(RegexOption.DOT_MATCHES_ALL))
+        val rowRegex = Regex("<row\b[^>]*>(.*?)</row>", setOf(RegexOption.DOT_MATCHES_ALL))
+        val cellRegex = Regex("<c\b([^>]*)>(.*?)</c>", setOf(RegexOption.DOT_MATCHES_ALL))
         val valueRegex = Regex("<v>(.*?)</v>", setOf(RegexOption.DOT_MATCHES_ALL))
         val inlineRegex = Regex("<t[^>]*>(.*?)</t>", setOf(RegexOption.DOT_MATCHES_ALL))
-        val refRegex = Regex("""\\br="([A-Z]+)([0-9]+)"""")
+        val refRegex = Regex("""\br="([A-Z]+)([0-9]+)"""")
         val typeRegex = Regex("""t="([^"]+)"""")
         rowRegex.findAll(xml).forEach { row ->
             val cells = mutableMapOf<Int, String>()
@@ -167,12 +167,12 @@ internal object XlsxScheduleImporter {
     }
 
     private fun rowRegexRowNumber(row: String): Int? =
-        Regex("""<row\\b[^>]*\\br="?(\\d+)"""").find(row)?.groupValues?.get(1)?.toIntOrNull()
-            ?: Regex("""<c\\b[^>]*\\br="[A-Z]+(\\d+)"""").find(row)?.groupValues?.get(1)?.toIntOrNull()
+        Regex("""<row\b[^>]*\br="?(\d+)"""").find(row)?.groupValues?.get(1)?.toIntOrNull()
+            ?: Regex("""<c\b[^>]*\br="[A-Z]+(\d+)"""").find(row)?.groupValues?.get(1)?.toIntOrNull()
 
     private fun parseSharedStrings(xml: String): List<String> {
         if (xml.isBlank()) return emptyList()
-        val si = Regex("<si\\b[^>]*>(.*?)</si>", setOf(RegexOption.DOT_MATCHES_ALL))
+        val si = Regex("<si\b[^>]*>(.*?)</si>", setOf(RegexOption.DOT_MATCHES_ALL))
         val text = Regex("<t[^>]*>(.*?)</t>", setOf(RegexOption.DOT_MATCHES_ALL))
         return si.findAll(xml).map { item ->
             text.findAll(item.groupValues[1]).joinToString("") { xmlDecode(it.groupValues[1]) }

@@ -70,7 +70,7 @@ internal object XlsxScheduleImporter {
             val slot = cells[1].orEmpty()
             val title = cells[groupCol].orEmpty().trim()
             if (title.isBlank() || title == "." || slot.isBlank()) return@mapNotNull null
-            val times = Regex("(\d{1,2}[:.]\d{2})\\s*[-–—]\\s*(\d{1,2}[:.]\d{2})").find(slot)
+            val times = Regex("(\\d{1,2}[:.]\\d{2})\\s*[-–—]\\s*(\\d{1,2}[:.]\\d{2})").find(slot)
                 ?: return@mapNotNull null
             val start = parseTime(times.groupValues[1]) ?: return@mapNotNull null
             val end = parseTime(times.groupValues[2]) ?: return@mapNotNull null
@@ -107,7 +107,7 @@ internal object XlsxScheduleImporter {
 
         return rows.filterKeys { it > header.key }.toSortedMap().mapNotNull { (_, cells) ->
             val rawDate = cells[0].orEmpty()
-            val dateMatch = Regex("(\d{2})[.](\d{2})[.](\d{4})").find(rawDate)
+            val dateMatch = Regex("(\\d{2})[.](\\d{2})[.](\\d{4})").find(rawDate)
                 ?: return@mapNotNull null
             val day = dateMatch.groupValues[1].toIntOrNull() ?: return@mapNotNull null
             val month = dateMatch.groupValues[2].toIntOrNull() ?: return@mapNotNull null
@@ -117,11 +117,11 @@ internal object XlsxScheduleImporter {
             val date = runCatching { LocalDate.of(year, month, day) }.getOrNull() ?: return@mapNotNull null
             val text = cells[groupCol].orEmpty().trim()
             if (text.isBlank() || text == "." || text == "-") return@mapNotNull null
-            val timeMatch = Regex("(\d{1,2})[.:](\d{2})").find(text)
+            val timeMatch = Regex("(\\d{1,2})[.:](\\d{2})").find(text)
             val start = timeMatch?.let { parseTime(it.value) } ?: LocalTime.of(9, 0)
             val end = start.plusHours(1)
             val title = text
-                .replaceFirst(Regex("^\\s*\d{1,2}[.:]\d{2}\\s*"), "")
+                .replaceFirst(Regex("^\\s*\\d{1,2}[.:]\\d{2}\\s*"), "")
                 .ifBlank { "Экзаменационное мероприятие" }
             ScheduleItem(
                 id = stableId(date, start, title),

@@ -140,7 +140,7 @@ internal object XlsxScheduleImporter {
     private fun parseRows(xml: String, shared: List<String>): Map<Int, Map<Int, String>> {
         val result = linkedMapOf<Int, Map<Int, String>>()
         val rowRegex = Regex("<row\\b[^>]*>(.*?)</row>", setOf(RegexOption.DOT_MATCHES_ALL))
-        val cellRegex = Regex("<c\\b([^>]*)>(.*?)</c>", setOf(RegexOption.DOT_MATCHES_ALL))
+        val cellRegex = Regex("<c\\b([^>]*?)(?:/>|>(.*?)</c>)", setOf(RegexOption.DOT_MATCHES_ALL))
         val valueRegex = Regex("<v>(.*?)</v>", setOf(RegexOption.DOT_MATCHES_ALL))
         val inlineRegex = Regex("<t[^>]*>(.*?)</t>", setOf(RegexOption.DOT_MATCHES_ALL))
         val refRegex = Regex("""\br="([A-Z]+)([0-9]+)"""")
@@ -152,7 +152,7 @@ internal object XlsxScheduleImporter {
                 val ref = refRegex.find(attrs) ?: return@forEach
                 val col = columnIndex(ref.groupValues[1])
                 val type = typeRegex.find(attrs)?.groupValues?.get(1)
-                val body = cell.groupValues[2]
+                val body = cell.groupValues.getOrElse(2) { "" }
                 val raw = when (type) {
                     "s" -> valueRegex.find(body)?.groupValues?.get(1)?.toIntOrNull()?.let { shared.getOrNull(it) }.orEmpty()
                     "inlineStr" -> inlineRegex.findAll(body).joinToString("") { xmlDecode(it.groupValues[1]) }

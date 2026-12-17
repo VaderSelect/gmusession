@@ -45,7 +45,8 @@ internal object AppStorage {
                         calendarEventId = eventId,
                         groupName = o.optString("groupName", "ГМУ-О-23/1"),
                         assessmentType = runCatching { AssessmentType.valueOf(o.optString("assessmentType", "EXAM")) }.getOrDefault(AssessmentType.EXAM),
-                        result = o.optString("result", "").takeIf { it.isNotBlank() }
+                        result = o.optString("result", "").takeIf { it.isNotBlank() },
+                        source = o.optString("source", "EXCEL")
                     )
                 )
             }
@@ -70,6 +71,7 @@ internal object AppStorage {
                 put("groupName", item.groupName)
                 put("assessmentType", item.assessmentType.name)
                 put("result", item.result ?: "")
+                put("source", item.source)
             })
         }
         prefs(context).edit().putString(KEY_SCHEDULE, array.toString()).apply()
@@ -86,6 +88,7 @@ internal object AppStorage {
                         id = o.getLong("id"),
                         subject = o.getString("subject"),
                         description = o.getString("description"),
+                        details = o.optString("details", ""),
                         dueDate = LocalDate.parse(o.getString("dueDate")),
                         isDone = o.optBoolean("isDone", false),
                         attachmentName = o.optString("attachmentName", "").takeIf { it.isNotBlank() },
@@ -103,6 +106,7 @@ internal object AppStorage {
                 put("id", task.id)
                 put("subject", task.subject)
                 put("description", task.description)
+                put("details", task.details)
                 put("dueDate", task.dueDate.toString())
                 put("isDone", task.isDone)
                 put("attachmentName", task.attachmentName ?: "")

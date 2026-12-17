@@ -210,10 +210,6 @@ fun RaspisanieTheme(
 fun RaspisanieApp(
     themeColor: Int,
     onThemeColorChange: (Int) -> Unit,
-    selectedGroup: String,
-    availableGroups: List<String>,
-    onSelectGroup: (String) -> Unit,
-    onCreateGroup: (String) -> Unit,
     darkTheme: Boolean,
     onDarkThemeChange: (Boolean) -> Unit
 ) {
@@ -817,6 +813,7 @@ private fun SettingsPanel(
     selectedGroup: String,
     availableGroups: List<String>,
     onSelectGroup: (String) -> Unit,
+    onCreateGroup: (String) -> Unit,
     darkTheme: Boolean,
     onDarkThemeChange: (Boolean) -> Unit,
     notificationsEnabled: Boolean,

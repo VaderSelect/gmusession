@@ -387,6 +387,11 @@ fun RaspisanieApp(
                         .filter { it.type == ScheduleEntryType.LESSON && it.weekType == selectedWeek }
                         .sortedWith(compareBy({ it.date }, { it.startTime }))
 
+                    val nextClass = filtered.firstOrNull {
+                        it.date.isAfter(today) ||
+                            (it.date == today && it.endTime.isAfter(LocalTime.now()))
+                    }
+
                     Button(
                         onClick = { triggerCalendarSync() },
                         modifier = Modifier.fillMaxWidth(),
@@ -395,6 +400,26 @@ fun RaspisanieApp(
                         Icon(Icons.Default.CalendarMonth, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text("Синхронизировать расписание с календарём телефона")
+                    }
+
+                    nextClass?.let { next ->
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer
+                            )
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("Ближайшая пара", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                Text(next.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(
+                                    next.date.format(dateFormatter) + " • " +
+                                        next.startTime.format(timeFormatter) + "–" +
+                                        next.endTime.format(timeFormatter)
+                                )
+                                if (next.roomOrNote.isNotBlank()) Text("Аудитория: " + next.roomOrNote)
+                            }
+                        }
                     }
 
                     if (filtered.isEmpty()) {

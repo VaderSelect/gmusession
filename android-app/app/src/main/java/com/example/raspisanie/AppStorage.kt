@@ -89,6 +89,7 @@ internal object AppStorage {
                         subject = o.getString("subject"),
                         description = o.getString("description"),
                         details = o.optString("details", ""),
+                        groupName = o.optString("groupName", ""),
                         dueDate = LocalDate.parse(o.getString("dueDate")),
                         isDone = o.optBoolean("isDone", false),
                         attachmentName = o.optString("attachmentName", "").takeIf { it.isNotBlank() },
@@ -107,6 +108,7 @@ internal object AppStorage {
                 put("subject", task.subject)
                 put("description", task.description)
                 put("details", task.details)
+                put("groupName", task.groupName)
                 put("dueDate", task.dueDate.toString())
                 put("isDone", task.isDone)
                 put("attachmentName", task.attachmentName ?: "")

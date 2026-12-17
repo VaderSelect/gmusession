@@ -75,7 +75,7 @@ internal object XlsxScheduleImporter {
             val start = parseTime(times.groupValues[1]) ?: return@mapNotNull null
             val end = parseTime(times.groupValues[2]) ?: return@mapNotNull null
             val date = monday.with(DayOfWeek.MONDAY)
-                .plusWeeks((selectedWeek.coerceIn(1, 2) - 1).toLong())
+                .plusWeeks((selectedWeek.coerceIn(1, 2) - 2).toLong())
                 .with(day)
             ScheduleItem(
                 id = stableId(date, start, title),

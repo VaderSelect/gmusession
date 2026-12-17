@@ -60,6 +60,9 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import java.util.Base64
+import org.json.JSONArray
+import org.json.JSONObject
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
 
@@ -174,7 +177,7 @@ private fun RaspisanieSplashScreen() {
                     )
                 }
             }
-            Text("Расписание", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = Color.White)
+            Text("Palantir", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = Color.White)
             Text("Твой учебный день под контролем", style = MaterialTheme.typography.bodyMedium, color = Color.White)
         }
     }
@@ -232,6 +235,10 @@ fun RaspisanieApp(
     var showGroupPicker by remember { mutableStateOf(false) }
     var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
     var editingResultFor by remember { mutableStateOf<ScheduleItem?>(null) }
+    var showScheduleCodeDialog by remember { mutableStateOf(false) }
+    var scheduleCodeText by remember { mutableStateOf("") }
+    var importedCodePreview by remember { mutableStateOf<List<ScheduleItem>?>(null) }
+    var scheduleCodeError by remember { mutableStateOf<String?>(null) }
     var sessionMode by remember { mutableStateOf(AppStorage.loadSessionMode(context)) }
     var selectedTab by remember { mutableStateOf(0) } // 0: Расписание, 1: Задания/ДЗ, 2: Экзамены/Сессия
 
@@ -659,6 +666,16 @@ fun RaspisanieApp(
                         }
                     }
 
+                    val gradedExams = exams.filter { it.assessmentType == AssessmentType.EXAM }
+                        .mapNotNull { it.result?.trim()?.replace(',', '.')?.toDoubleOrNull()?.takeIf { score -> score in 2.0..5.0 } }
+                    val average = gradedExams.takeIf { it.isNotEmpty() }?.average()
+                    Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Средний балл за экзамены", style = MaterialTheme.typography.labelLarge)
+                            Text(average?.let { String.format(java.util.Locale("ru", "RU"), "%.2f", it) } ?: "Пока нет оценок", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                            Text("Учтено оценок: ${gradedExams.size}", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                     if (exams.isEmpty()) {
                         EmptyHintCard("Экзамены пока не добавлены. Нажмите «Добавить экзамен», чтобы указать дату, число и время прихода.")
                     } else {
@@ -697,7 +714,26 @@ fun RaspisanieApp(
                     }
                 }
                 3 -> {
-                    SettingsPanel(
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(onClick = {
+                                val own = scheduleItems.filter { it.groupName.isBlank() || it.groupName == selectedGroup }
+                                val payload = JSONObject().apply {
+                                    put("version", 1); put("group", selectedGroup)
+                                    put("entries", JSONArray().apply { own.forEach { item -> put(JSONObject().apply {
+                                        put("id", item.id); put("week", item.weekType); put("day", item.dayOfWeek.name)
+                                        put("date", item.date.toString()); put("start", item.startTime.toString()); put("end", item.endTime.toString())
+                                        put("title", item.title); put("room", item.roomOrNote); put("type", item.type.name)
+                                        put("assessment", item.assessmentType.name); put("result", item.result ?: "")
+                                    }) } })
+                                }.toString()
+                                val code = "PALANTIR1:" + Base64.getUrlEncoder().withoutPadding().encodeToString(payload.toByteArray(Charsets.UTF_8))
+                                val send = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_SUBJECT, "Моё расписание Palantir"); putExtra(Intent.EXTRA_TEXT, "Код расписания Palantir:\\n\\n$code") }
+                                context.startActivity(Intent.createChooser(send, "Поделиться расписанием"))
+                            }, modifier = Modifier.weight(1f)) { Text("Поделиться кодом") }
+                            OutlinedButton(onClick = { scheduleCodeText = ""; importedCodePreview = null; scheduleCodeError = null; showScheduleCodeDialog = true }, modifier = Modifier.weight(1f)) { Text("Ввести код") }
+                        }
+                        SettingsPanel(
                         modifier = Modifier.weight(1f),
                         themeColor = themeColor,
                         onThemeColorChange = onThemeColorChange,
@@ -737,9 +773,55 @@ fun RaspisanieApp(
                             Toast.makeText(context, "Тестовое напоминание запланировано примерно через 2 минуты", Toast.LENGTH_LONG).show()
                         }
                     )
+                    }
                 }
             }
         }
+    }
+
+    if (showScheduleCodeDialog) {
+        AlertDialog(
+            onDismissRequest = { showScheduleCodeDialog = false },
+            title = { Text("Импорт расписания по коду") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = scheduleCodeText, onValueChange = { scheduleCodeText = it; importedCodePreview = null; scheduleCodeError = null }, label = { Text("Вставьте код Palantir") }, minLines = 3, maxLines = 5)
+                    scheduleCodeError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    importedCodePreview?.let { Text("Найдено записей: ${it.size}. Они будут добавлены в группу «$selectedGroup» после подтверждения.") }
+                }
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(onClick = {
+                        runCatching {
+                            val raw = scheduleCodeText.trim().substringAfter("PALANTIR1:")
+                            require(raw != scheduleCodeText.trim()) { "Код должен начинаться с PALANTIR1:" }
+                            val json = JSONObject(String(Base64.getUrlDecoder().decode(raw), Charsets.UTF_8))
+                            require(json.optInt("version") == 1) { "Версия кода не поддерживается" }
+                            val array = json.getJSONArray("entries")
+                            val parsed = buildList {
+                                for (i in 0 until array.length()) {
+                                    val o = array.getJSONObject(i); val date = LocalDate.parse(o.getString("date"))
+                                    add(ScheduleItem(id = System.currentTimeMillis() + i, weekType = o.optInt("week", 1).coerceIn(1, 2), dayOfWeek = DayOfWeek.valueOf(o.getString("day")), date = date, startTime = LocalTime.parse(o.getString("start")), endTime = LocalTime.parse(o.getString("end")), title = o.getString("title"), roomOrNote = o.optString("room", ""), type = ScheduleEntryType.valueOf(o.optString("type", "LESSON")), groupName = selectedGroup, assessmentType = runCatching { AssessmentType.valueOf(o.optString("assessment", "EXAM")) }.getOrDefault(AssessmentType.EXAM), result = o.optString("result", "").takeIf { it.isNotBlank() }))
+                                }
+                            }
+                            require(parsed.isNotEmpty()) { "В коде нет записей расписания" }
+                            importedCodePreview = parsed; scheduleCodeError = null
+                        }.onFailure { scheduleCodeError = it.localizedMessage ?: "Не удалось прочитать код" }
+                    }) { Text("Проверить") }
+                    Button(enabled = importedCodePreview != null, onClick = {
+                        val incoming = importedCodePreview.orEmpty()
+                        val existingKeys = scheduleItems.map { "${it.groupName}|${it.date}|${it.startTime}|${it.title}|${it.type}" }.toSet()
+                        val fresh = incoming.filter { "$selectedGroup|${it.date}|${it.startTime}|${it.title}|${it.type}" !in existingKeys }
+                        scheduleItems = scheduleItems + fresh
+                        availableGroups = (availableGroups + selectedGroup).distinct().sorted()
+                        showScheduleCodeDialog = false
+                        Toast.makeText(context, "Добавлено записей: ${fresh.size}", Toast.LENGTH_LONG).show()
+                    }) { Text("Импортировать") }
+                }
+            },
+            dismissButton = { TextButton(onClick = { showScheduleCodeDialog = false }) { Text("Отмена") } }
+        )
     }
 
     if (showGroupPicker) {

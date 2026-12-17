@@ -144,6 +144,7 @@ fun RaspisanieApp() {
 
     var showAddExamDialog by remember { mutableStateOf(false) }
     var showAddTaskDialog by remember { mutableStateOf(false) }
+    var showResetScheduleDialog by remember { mutableStateOf(false) }
     var importedFilesCount by remember { mutableStateOf(AppStorage.loadImportedFilesCount(context)) }
     LaunchedEffect(importedFilesCount) { AppStorage.saveImportedFilesCount(context, importedFilesCount) }
 
@@ -217,8 +218,9 @@ fun RaspisanieApp() {
                     Column {
                         Text("Расписание", fontWeight = FontWeight.ExtraBold)
                         Text(
-                            text = if (sessionMode) "Режим сессии • Загружено таблиц: $importedFilesCount"
-                            else "Неделя $selectedWeek • Загружено таблиц: $importedFilesCount",
+                            text = "Группа ГМУ-О-23/1 • " +
+                                (if (sessionMode) "Сессия" else "Неделя $selectedWeek") +
+                                " • Таблиц: $importedFilesCount",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -235,6 +237,9 @@ fun RaspisanieApp() {
                     }
                     IconButton(onClick = { triggerCalendarSync() }) {
                         Icon(Icons.Default.CalendarMonth, contentDescription = "Синхронизировать с календарём")
+                    }
+                    IconButton(onClick = { showResetScheduleDialog = true }) {
+                        Icon(Icons.Default.Delete, contentDescription = "Сбросить расписание")
                     }
                 }
             )
@@ -443,6 +448,24 @@ fun RaspisanieApp() {
                 }
             }
         }
+    }
+
+    if (showResetScheduleDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetScheduleDialog = false },
+            title = { Text("Сбросить расписание?") },
+            text = { Text("Будут удалены только занятия и экзамены внутри приложения. Домашние задания останутся. События в календаре телефона не удаляются.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    scheduleItems = emptyList()
+                    importedFilesCount = 0
+                    showResetScheduleDialog = false
+                }) { Text("Сбросить") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetScheduleDialog = false }) { Text("Отмена") }
+            }
+        )
     }
 
     if (showAddTaskDialog) {

@@ -36,7 +36,7 @@ internal object XlsxScheduleImporter {
 
         val rowRegex = Regex("<row\\b[^>]*>(.*?)</row>", setOf(RegexOption.DOT_MATCHES_ALL))
         val cellRegex = Regex("<c\\b([^>]*)>(.*?)</c>", setOf(RegexOption.DOT_MATCHES_ALL))
-        val attrType = Regex("\\b t=\\"([^\\"]+)\\"".replace(" ", ""))
+        val attrType = Regex("t=\\"([^\\"]+)\\"")
         val valueRegex = Regex("<v>(.*?)</v>", setOf(RegexOption.DOT_MATCHES_ALL))
         val inlineRegex = Regex("<t[^>]*>(.*?)</t>", setOf(RegexOption.DOT_MATCHES_ALL))
 

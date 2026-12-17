@@ -976,7 +976,9 @@ fun RaspisanieApp(
                     endTime = endTime,
                     title = title,
                     roomOrNote = room,
-                    type = ScheduleEntryType.EXAM
+                    type = ScheduleEntryType.EXAM,
+                    groupName = selectedGroup,
+                    source = "MANUAL"
                 )
                 showAddExamDialog = false
             }

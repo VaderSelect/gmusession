@@ -238,8 +238,10 @@ fun RaspisanieApp() {
                     IconButton(onClick = { triggerCalendarSync() }) {
                         Icon(Icons.Default.CalendarMonth, contentDescription = "Синхронизировать с календарём")
                     }
-                    IconButton(onClick = { showResetScheduleDialog = true }) {
-                        Icon(Icons.Default.Delete, contentDescription = "Сбросить расписание")
+                    TextButton(onClick = { showResetScheduleDialog = true }) {
+                        Icon(Icons.Default.Delete, contentDescription = null)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Сброс")
                     }
                 }
             )

@@ -43,7 +43,7 @@ internal object AppStorage {
                         roomOrNote = o.optString("roomOrNote", ""),
                         type = ScheduleEntryType.valueOf(o.optString("type", "LESSON")),
                         calendarEventId = eventId,
-                        groupName = o.optString("groupName", ""),
+                        groupName = o.optString("groupName", "ГМУ-О-23/1"),
                         assessmentType = runCatching { AssessmentType.valueOf(o.optString("assessmentType", "EXAM")) }.getOrDefault(AssessmentType.EXAM),
                         result = o.optString("result", "").takeIf { it.isNotBlank() }
                     )
@@ -146,7 +146,7 @@ internal object AppStorage {
     private const val KEY_REMINDER_MINUTES = "reminder_minutes"
 
     fun loadSelectedGroup(context: Context): String =
-        prefs(context).getString(KEY_SELECTED_GROUP, "ГМУ-О-23/1").orEmpty()
+        prefs(context).getString(KEY_SELECTED_GROUP, "").orEmpty()
 
     fun saveSelectedGroup(context: Context, group: String) {
         prefs(context).edit().putString(KEY_SELECTED_GROUP, group).apply()

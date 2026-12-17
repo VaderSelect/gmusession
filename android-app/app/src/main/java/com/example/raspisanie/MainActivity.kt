@@ -40,6 +40,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -664,7 +665,22 @@ private fun SettingsPanel(
                             }
                         }
                     }
-                    Text("Выбранный цвет можно будет дополнительно расширить до точного выбора оттенка.")
+                    var red by remember(themeColor) { mutableFloatStateOf(Color(themeColor).red) }
+                    var green by remember(themeColor) { mutableFloatStateOf(Color(themeColor).green) }
+                    var blue by remember(themeColor) { mutableFloatStateOf(Color(themeColor).blue) }
+                    Text("Свой цвет")
+                    Text("Красный", style = MaterialTheme.typography.labelSmall)
+                    Slider(value = red, onValueChange = { red = it }, valueRange = 0f..1f)
+                    Text("Зелёный", style = MaterialTheme.typography.labelSmall)
+                    Slider(value = green, onValueChange = { green = it }, valueRange = 0f..1f)
+                    Text("Синий", style = MaterialTheme.typography.labelSmall)
+                    Slider(value = blue, onValueChange = { blue = it }, valueRange = 0f..1f)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(Modifier.size(36.dp).background(Color(red, green, blue), CircleShape))
+                        Button(onClick = { onThemeColorChange(Color(red, green, blue).toArgb()) }) {
+                            Text("Применить свой цвет")
+                        }
+                    }
                 }
             }
         }

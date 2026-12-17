@@ -765,7 +765,7 @@ private fun findWritableCalendarId(context: Context): Long? {
         CalendarContract.Calendars.CONTENT_URI,
         projection,
         "${CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL} >= ?",
-        arrayOf(CalendarContract.Calendars.CALLEX_CONTRIBUTOR.toString()),
+        arrayOf(CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR.toString()),
         null
     )?.use { cursor ->
         val idIdx = cursor.getColumnIndex(CalendarContract.Calendars._ID)

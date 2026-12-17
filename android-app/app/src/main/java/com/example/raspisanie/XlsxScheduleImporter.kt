@@ -13,6 +13,36 @@ import java.util.zip.ZipInputStream
  * exam sheet: A=date, group columns start at B.
  */
 internal object XlsxScheduleImporter {
+    fun availableGroups(context: Context, uri: Uri): List<String> {
+        val entries = mutableMapOf<String, String>()
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            ZipInputStream(input).use { zip ->
+                var entry = zip.nextEntry
+                while (entry != null) {
+                    if (!entry.isDirectory && (entry.name == "xl/sharedStrings.xml" ||
+                        entry.name.matches(Regex("xl/worksheets/sheet[0-9]+\\.xml")))) {
+                        entries[entry.name] = zip.readBytes().toString(Charsets.UTF_8)
+                    }
+                    zip.closeEntry()
+                    entry = zip.nextEntry
+                }
+            }
+        } ?: return emptyList()
+        val sheet = entries["xl/worksheets/sheet1.xml"] ?: return emptyList()
+        val rows = parseRows(sheet, parseSharedStrings(entries["xl/sharedStrings.xml"].orEmpty()))
+        val header = rows.entries.firstOrNull { (_, cells) ->
+            cells.values.any { it.equals("День", true) } && cells.values.any { it.contains("урок", true) }
+        } ?: rows.entries.firstOrNull { (_, cells) ->
+            cells.values.any { it.contains("групп", true) || it.contains("ГМУ", true) }
+        } ?: return emptyList()
+        return header.value.values.flatMap { cell ->
+            cell.split(Regex("[;,\\n]")).map { it.trim() }
+        }.filter { value ->
+            value.isNotBlank() && value != "." &&
+                (value.contains("-", true) || value.matches(Regex("(?i).*[А-ЯA-Z].*\\d.*")))
+        }.distinct().sorted()
+    }
+
     fun read(
         context: Context,
         uri: Uri,
@@ -86,7 +116,8 @@ internal object XlsxScheduleImporter {
                 endTime = end,
                 title = title,
                 roomOrNote = "",
-                type = ScheduleEntryType.LESSON
+                type = ScheduleEntryType.LESSON,
+                groupName = groupName
             )
         }
     }
@@ -132,7 +163,9 @@ internal object XlsxScheduleImporter {
                 endTime = end,
                 title = title,
                 roomOrNote = "",
-                type = ScheduleEntryType.EXAM
+                type = ScheduleEntryType.EXAM,
+                groupName = groupName,
+                assessmentType = if (title.contains("зач", true)) AssessmentType.CREDIT else AssessmentType.EXAM
             )
         }
     }

@@ -168,12 +168,17 @@ fun RaspisanieApp() {
         if (uri != null) {
             val mimeType = context.contentResolver.getType(uri).orEmpty()
             val parsed = if (mimeType == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") {
-                XlsxScheduleImporter.read(context, uri, semesterStartMonday)
+                XlsxScheduleImporter.read(context, uri, semesterStartMonday, selectedWeek = selectedWeek)
             } else {
                 parseScheduleCsvFromUri(context, uri, semesterStartMonday)
             }
             if (parsed.isNotEmpty()) {
-                scheduleItems = (scheduleItems + parsed).distinctBy { "${it.weekType}_${it.date}_${it.startTime}_${it.title}" }
+                val importingExams = parsed.all { it.type == ScheduleEntryType.EXAM }
+                val replaced = scheduleItems.filterNot {
+                    if (importingExams) it.type == ScheduleEntryType.EXAM
+                    else it.type == ScheduleEntryType.LESSON && it.weekType == selectedWeek
+                }
+                scheduleItems = (replaced + parsed).distinctBy { "${it.type}_${it.weekType}_${it.date}_${it.startTime}_${it.title}" }
                 importedFilesCount += 1
                 Toast.makeText(
                     context,

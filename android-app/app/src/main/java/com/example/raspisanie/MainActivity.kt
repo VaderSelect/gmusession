@@ -543,6 +543,7 @@ fun RaspisanieApp(
                 }
                 3 -> {
                     SettingsPanel(
+                        modifier = Modifier.weight(1f),
                         themeColor = themeColor,
                         onThemeColorChange = onThemeColorChange,
                         darkTheme = darkTheme,
@@ -636,6 +637,7 @@ fun RaspisanieApp(
 
 @Composable
 private fun SettingsPanel(
+    modifier: Modifier = Modifier,
     themeColor: Int,
     onThemeColorChange: (Int) -> Unit,
     darkTheme: Boolean,
@@ -647,7 +649,6 @@ private fun SettingsPanel(
     onTestNotification: () -> Unit,
     onTestScheduledReminder: () -> Unit
 ) {
-    val context = LocalContext.current
     val palette = listOf(
         0xFF38BDF8.toInt() to "Голубая",
         0xFF8B5CF6.toInt() to "Фиолетовая",
@@ -657,7 +658,7 @@ private fun SettingsPanel(
         0xFF64748B.toInt() to "Графитовая"
     )
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {

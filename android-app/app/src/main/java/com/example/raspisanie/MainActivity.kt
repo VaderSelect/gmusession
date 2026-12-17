@@ -271,9 +271,10 @@ fun RaspisanieApp(
         ).show()
     }
 
-    LaunchedEffect(scheduleItems, notificationsEnabled, reminderMinutes) {
+    LaunchedEffect(scheduleItems, selectedGroup, notificationsEnabled, reminderMinutes) {
         if (notificationsEnabled) {
-            NotificationHelper.scheduleUpcoming(context, scheduleItems, reminderMinutes)
+            val currentGroupItems = scheduleItems.filter { it.groupName.isBlank() || it.groupName == selectedGroup }
+            NotificationHelper.scheduleUpcoming(context, currentGroupItems, reminderMinutes)
         } else {
             NotificationHelper.cancelScheduled(context)
         }
@@ -286,8 +287,10 @@ fun RaspisanieApp(
         val granted = grants[Manifest.permission.WRITE_CALENDAR] == true &&
             grants[Manifest.permission.READ_CALENDAR] == true
         if (granted) {
-            scheduleItems = syncScheduleWithAndroidCalendar(context, scheduleItems)
-            Toast.makeText(context, "Расписание синхронизировано с календарём телефона", Toast.LENGTH_SHORT).show()
+            val currentGroupItems = scheduleItems.filter { it.groupName.isBlank() || it.groupName == selectedGroup }
+            val synced = syncScheduleWithAndroidCalendar(context, currentGroupItems)
+            scheduleItems = scheduleItems.filterNot { it.groupName.isBlank() || it.groupName == selectedGroup } + synced
+            Toast.makeText(context, "Расписание группы $selectedGroup синхронизировано с календарём телефона", Toast.LENGTH_SHORT).show()
         } else {
             Toast.makeText(context, "Нужен доступ к календарю для синхронизации", Toast.LENGTH_SHORT).show()
         }
@@ -339,8 +342,10 @@ fun RaspisanieApp(
         val hasRead = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
         val hasWrite = ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED
         if (hasRead && hasWrite) {
-            scheduleItems = syncScheduleWithAndroidCalendar(context, scheduleItems)
-            Toast.makeText(context, "Синхронизировано с календарём Android", Toast.LENGTH_SHORT).show()
+            val currentGroupItems = scheduleItems.filter { it.groupName.isBlank() || it.groupName == selectedGroup }
+            val synced = syncScheduleWithAndroidCalendar(context, currentGroupItems)
+            scheduleItems = scheduleItems.filterNot { it.groupName.isBlank() || it.groupName == selectedGroup } + synced
+            Toast.makeText(context, "Группа $selectedGroup синхронизирована с календарём Android", Toast.LENGTH_SHORT).show()
         } else {
             calendarPermissionLauncher.launch(
                 arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
@@ -720,7 +725,7 @@ fun RaspisanieApp(
             currentResult = item.result,
             onDismiss = { editingResultFor = null },
             onSave = { result ->
-                scheduleItems = scheduleItems.map { if (it.id == item.id) it.copy(result = result) else it }
+                scheduleItems = scheduleItems.map { if (it.id == item.id && it.groupName == item.groupName) it.copy(result = result) else it }
                 editingResultFor = null
             }
         )

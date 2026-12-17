@@ -131,4 +131,38 @@ internal object AppStorage {
     fun saveImportedFilesCount(context: Context, count: Int) {
         prefs(context).edit().putInt(KEY_IMPORTED_FILES, count.coerceAtLeast(0)).apply()
     }
+
+    private const val KEY_THEME_COLOR = "theme_color"
+    private const val KEY_DARK_THEME = "dark_theme"
+    private const val KEY_NOTIFICATIONS_ENABLED = "notifications_enabled"
+    private const val KEY_REMINDER_MINUTES = "reminder_minutes"
+
+    fun loadThemeColor(context: Context): Int =
+        prefs(context).getInt(KEY_THEME_COLOR, 0xFF38BDF8.toInt())
+
+    fun saveThemeColor(context: Context, color: Int) {
+        prefs(context).edit().putInt(KEY_THEME_COLOR, color).apply()
+    }
+
+    fun loadDarkTheme(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_DARK_THEME, true)
+
+    fun saveDarkTheme(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_DARK_THEME, enabled).apply()
+    }
+
+    fun loadNotificationsEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_NOTIFICATIONS_ENABLED, false)
+
+    fun saveNotificationsEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_NOTIFICATIONS_ENABLED, enabled).apply()
+    }
+
+    fun loadReminderMinutes(context: Context): Int =
+        prefs(context).getInt(KEY_REMINDER_MINUTES, 15).coerceIn(5, 60)
+
+    fun saveReminderMinutes(context: Context, minutes: Int) {
+        prefs(context).edit().putInt(KEY_REMINDER_MINUTES, minutes.coerceIn(5, 60)).apply()
+    }
+
 }

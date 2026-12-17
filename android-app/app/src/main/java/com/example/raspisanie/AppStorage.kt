@@ -87,7 +87,9 @@ internal object AppStorage {
                         subject = o.getString("subject"),
                         description = o.getString("description"),
                         dueDate = LocalDate.parse(o.getString("dueDate")),
-                        isDone = o.optBoolean("isDone", false)
+                        isDone = o.optBoolean("isDone", false),
+                        attachmentName = o.optString("attachmentName", "").takeIf { it.isNotBlank() },
+                        attachmentPath = o.optString("attachmentPath", "").takeIf { it.isNotBlank() }
                     )
                 )
             }
@@ -103,6 +105,8 @@ internal object AppStorage {
                 put("description", task.description)
                 put("dueDate", task.dueDate.toString())
                 put("isDone", task.isDone)
+                put("attachmentName", task.attachmentName ?: "")
+                put("attachmentPath", task.attachmentPath ?: "")
             })
         }
         prefs(context).edit().putString(KEY_HOMEWORK, array.toString()).apply()

@@ -7,6 +7,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
+import androidx.core.content.FileProvider
 import android.os.Build
 import android.content.ContentUris
 import android.content.ContentValues
@@ -48,6 +49,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import java.io.BufferedReader
+import java.io.File
+import java.io.FileOutputStream
 import java.io.InputStreamReader
 import java.time.DayOfWeek
 import java.time.Instant
@@ -101,7 +104,9 @@ data class HomeworkTask(
     val subject: String,
     val description: String,
     val dueDate: LocalDate,
-    val isDone: Boolean = false
+    val isDone: Boolean = false,
+    val attachmentName: String? = null,
+    val attachmentPath: String? = null
 )
 
 class MainActivity : ComponentActivity() {
@@ -252,6 +257,29 @@ fun RaspisanieApp(
     var showResetScheduleDialog by remember { mutableStateOf(false) }
     var importedFilesCount by remember { mutableStateOf(AppStorage.loadImportedFilesCount(context)) }
     LaunchedEffect(importedFilesCount) { AppStorage.saveImportedFilesCount(context, importedFilesCount) }
+
+    var pendingHomeworkAttachment by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val homeworkAttachmentPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val displayName = context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(0) else null
+                } ?: "Вложение"
+                val folder = File(context.filesDir, "homework_attachments").apply { mkdirs() }
+                val safeName = displayName.replace(Regex("[^A-Za-zА-Яа-я0-9._ -]"), "_")
+                val target = File(folder, "${System.currentTimeMillis()}_$safeName")
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(target).use { output -> input.copyTo(output) }
+                } ?: error("Не удалось прочитать файл")
+                pendingHomeworkAttachment = displayName to target.absolutePath
+                Toast.makeText(context, "Файл сохранён в приложении для офлайн-доступа", Toast.LENGTH_SHORT).show()
+            }.onFailure {
+                Toast.makeText(context, "Не удалось прикрепить файл: ${it.localizedMessage}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
     var notificationsEnabled by remember { mutableStateOf(AppStorage.loadNotificationsEnabled(context)) }
     var reminderMinutes by remember { mutableIntStateOf(AppStorage.loadReminderMinutes(context)) }
@@ -572,6 +600,31 @@ fun RaspisanieApp(
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.tertiary
                                         )
+                                        if (task.attachmentName != null && task.attachmentPath != null) {
+                                            Text(
+                                                text = "Прикреплён файл: ${task.attachmentName}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            TextButton(onClick = {
+                                                runCatching {
+                                                    val file = File(task.attachmentPath)
+                                                    require(file.exists()) { "Файл не найден в памяти приложения" }
+                                                    val contentUri = FileProvider.getUriForFile(
+                                                        context, "${context.packageName}.fileprovider", file
+                                                    )
+                                                    val mime = android.webkit.MimeTypeMap.getSingleton()
+                                                        .getMimeTypeFromExtension(file.extension.lowercase()) ?: "*/*"
+                                                    val intent = Intent(Intent.ACTION_VIEW).apply {
+                                                        setDataAndType(contentUri, mime)
+                                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                    }
+                                                    context.startActivity(intent)
+                                                }.onFailure {
+                                                    Toast.makeText(context, "Не удалось открыть файл. Возможно, нет подходящего приложения.", Toast.LENGTH_LONG).show()
+                                                }
+                                            }) { Text("Открыть файл офлайн") }
+                                        }
                                     }
                                     IconButton(onClick = {
                                         homeworkTasks = homeworkTasks.filterNot { it.id == task.id }
@@ -771,10 +824,21 @@ fun RaspisanieApp(
     if (showAddTaskDialog) {
         AddHomeworkDialog(
             defaultDate = today.plusDays(1),
-            onDismiss = { showAddTaskDialog = false },
+            subjects = scheduleItems.filter { it.groupName.isBlank() || it.groupName == selectedGroup }
+                .filter { it.type == ScheduleEntryType.LESSON }
+                .map { it.title }.distinct().sorted(),
+            attachmentName = pendingHomeworkAttachment?.first,
+            onPickAttachment = { homeworkAttachmentPicker.launch(arrayOf("*/*")) },
+            onRemoveAttachment = { pendingHomeworkAttachment = null },
+            onDismiss = { showAddTaskDialog = false; pendingHomeworkAttachment = null },
             onSave = { subject, desc, date ->
                 val nextId = (homeworkTasks.maxOfOrNull { it.id } ?: 0L) + 1L
-                homeworkTasks = homeworkTasks + HomeworkTask(nextId, subject, desc, date, false)
+                homeworkTasks = homeworkTasks + HomeworkTask(
+                    id = nextId, subject = subject, description = desc, dueDate = date,
+                    attachmentName = pendingHomeworkAttachment?.first,
+                    attachmentPath = pendingHomeworkAttachment?.second
+                )
+                pendingHomeworkAttachment = null
                 showAddTaskDialog = false
             }
         )
@@ -1129,35 +1193,68 @@ private fun AddLessonDialog(
 @Composable
 private fun AddHomeworkDialog(
     defaultDate: LocalDate,
+    subjects: List<String>,
+    attachmentName: String?,
+    onPickAttachment: () -> Unit,
+    onRemoveAttachment: () -> Unit,
     onDismiss: () -> Unit,
     onSave: (String, String, LocalDate) -> Unit
 ) {
     var subject by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var dateStr by remember { mutableStateOf(defaultDate.toString()) }
+    var subjectMenuExpanded by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Что задали / что сделать") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = subject,
-                    onValueChange = { subject = it },
-                    label = { Text("Предмет") },
-                    singleLine = true
-                )
+                Box {
+                    OutlinedTextField(
+                        value = subject,
+                        onValueChange = { subject = it },
+                        label = { Text("Предмет или свой вариант") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        trailingIcon = {
+                            if (subjects.isNotEmpty()) TextButton(onClick = { subjectMenuExpanded = true }) { Text("Выбрать") }
+                        }
+                    )
+                    DropdownMenu(expanded = subjectMenuExpanded, onDismissRequest = { subjectMenuExpanded = false }) {
+                        subjects.forEach { option ->
+                            DropdownMenuItem(text = { Text(option) }, onClick = {
+                                subject = option
+                                subjectMenuExpanded = false
+                            })
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = description,
                     onValueChange = { description = it },
-                    label = { Text("Задание") }
+                    label = { Text("Текст задания") },
+                    minLines = 2,
+                    maxLines = 4
                 )
                 OutlinedTextField(
                     value = dateStr,
                     onValueChange = { dateStr = it },
-                    label = { Text("Дата (ГГГГ-ММ-ДД)") },
+                    label = { Text("Срок: ГГГГ-ММ-ДД") },
                     singleLine = true
                 )
+                OutlinedButton(onClick = onPickAttachment, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.FileUpload, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (attachmentName == null) "Прикрепить файл" else "Заменить файл")
+                }
+                if (attachmentName != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(attachmentName, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = onRemoveAttachment) { Text("Убрать") }
+                    }
+                    Text("Файл будет скопирован в память приложения и доступен без интернета.", style = MaterialTheme.typography.bodySmall)
+                }
             }
         },
         confirmButton = {
@@ -1168,9 +1265,7 @@ private fun AddHomeworkDialog(
                 }
             }) { Text("Сохранить") }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Отмена") }
-        }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
     )
 }
 

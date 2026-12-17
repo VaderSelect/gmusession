@@ -1,6 +1,13 @@
 package com.example.raspisanie
 
 import android.Manifest
+import android.app.AlarmManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Intent
+import android.os.Build
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
@@ -19,12 +26,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -88,34 +97,64 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            RaspisanieTheme {
-                RaspisanieApp()
+            var themeColor by remember { mutableIntStateOf(AppStorage.loadThemeColor(this@MainActivity)) }
+            var darkTheme by remember { mutableStateOf(AppStorage.loadDarkTheme(this@MainActivity)) }
+            RaspisanieTheme(themeColor = themeColor, darkTheme = darkTheme) {
+                RaspisanieApp(
+                    themeColor = themeColor,
+                    onThemeColorChange = {
+                        themeColor = it
+                        AppStorage.saveThemeColor(this@MainActivity, it)
+                    },
+                    darkTheme = darkTheme,
+                    onDarkThemeChange = {
+                        darkTheme = it
+                        AppStorage.saveDarkTheme(this@MainActivity, it)
+                    }
+                )
             }
         }
     }
 }
 
 @Composable
-fun RaspisanieTheme(content: @Composable () -> Unit) {
-    val colorScheme = darkColorScheme(
-        primary = Color(0xFF38BDF8),
-        secondary = Color(0xFF34D399),
-        tertiary = Color(0xFFFBBF24),
-        background = Color(0xFF090D16),
-        surface = Color(0xFF111827),
-        onPrimary = Color(0xFF04131E),
-        onBackground = Color(0xFFF8FAFC),
-        onSurface = Color(0xFFF8FAFC)
-    )
-    MaterialTheme(
-        colorScheme = colorScheme,
-        content = content
-    )
+fun RaspisanieTheme(
+    themeColor: Int,
+    darkTheme: Boolean,
+    content: @Composable () -> Unit
+) {
+    val primary = Color(themeColor)
+    val colorScheme = if (darkTheme) {
+        darkColorScheme(
+            primary = primary,
+            secondary = Color(0xFF34D399),
+            tertiary = Color(0xFFFBBF24),
+            background = Color(0xFF090D16),
+            surface = Color(0xFF111827),
+            onPrimary = Color(0xFF04131E),
+            onBackground = Color(0xFFF8FAFC),
+            onSurface = Color(0xFFF8FAFC)
+        )
+    } else {
+        lightColorScheme(
+            primary = primary,
+            secondary = Color(0xFF087F5B),
+            tertiary = Color(0xFF9A6700),
+            background = Color(0xFFF5F7FB),
+            surface = Color.White
+        )
+    }
+    MaterialTheme(colorScheme = colorScheme, content = content)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RaspisanieApp() {
+fun RaspisanieApp(
+    themeColor: Int,
+    onThemeColorChange: (Int) -> Unit,
+    darkTheme: Boolean,
+    onDarkThemeChange: (Boolean) -> Unit
+) {
     val context = LocalContext.current
     val today = remember { LocalDate.now() }
 
@@ -147,6 +186,28 @@ fun RaspisanieApp() {
     var showResetScheduleDialog by remember { mutableStateOf(false) }
     var importedFilesCount by remember { mutableStateOf(AppStorage.loadImportedFilesCount(context)) }
     LaunchedEffect(importedFilesCount) { AppStorage.saveImportedFilesCount(context, importedFilesCount) }
+
+    var notificationsEnabled by remember { mutableStateOf(AppStorage.loadNotificationsEnabled(context)) }
+    var reminderMinutes by remember { mutableIntStateOf(AppStorage.loadReminderMinutes(context)) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        notificationsEnabled = granted
+        AppStorage.saveNotificationsEnabled(context, granted)
+        Toast.makeText(
+            context,
+            if (granted) "Уведомления включены" else "Разрешение на уведомления не выдано",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    LaunchedEffect(scheduleItems, notificationsEnabled, reminderMinutes) {
+        if (notificationsEnabled) {
+            NotificationHelper.scheduleUpcoming(context, scheduleItems, reminderMinutes)
+        } else {
+            NotificationHelper.cancelScheduled(context)
+        }
+    }
 
     // Запрос разрешений на чтение/запись календаря Android
     val calendarPermissionLauncher = rememberLauncherForActivityResult(
@@ -276,6 +337,12 @@ fun RaspisanieApp() {
                     onClick = { selectedTab = 2 },
                     icon = { Icon(Icons.Default.Add, contentDescription = null) },
                     label = { Text("Сессия") }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 3,
+                    onClick = { selectedTab = 3 },
+                    icon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                    label = { Text("Настройки") }
                 )
             }
         }
@@ -448,6 +515,40 @@ fun RaspisanieApp() {
                         }
                     }
                 }
+                3 -> {
+                    SettingsPanel(
+                        themeColor = themeColor,
+                        onThemeColorChange = onThemeColorChange,
+                        darkTheme = darkTheme,
+                        onDarkThemeChange = onDarkThemeChange,
+                        notificationsEnabled = notificationsEnabled,
+                        onNotificationsChange = { enabled ->
+                            if (enabled && android.os.Build.VERSION.SDK_INT >= 33) {
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                notificationsEnabled = enabled
+                                AppStorage.saveNotificationsEnabled(context, enabled)
+                            }
+                        },
+                        reminderMinutes = reminderMinutes,
+                        onReminderMinutesChange = {
+                            reminderMinutes = it
+                            AppStorage.saveReminderMinutes(context, it)
+                        },
+                        onTestNotification = {
+                            val shown = NotificationHelper.showTest(context)
+                            Toast.makeText(
+                                context,
+                                if (shown) "Тестовое уведомление отправлено" else "Разрешите уведомления в настройках Android",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        },
+                        onTestScheduledReminder = {
+                            NotificationHelper.scheduleTestReminder(context)
+                            Toast.makeText(context, "Тестовое напоминание запланировано примерно через 2 минуты", Toast.LENGTH_LONG).show()
+                        }
+                    )
+                }
             }
         }
     }
@@ -503,6 +604,120 @@ fun RaspisanieApp() {
                 showAddExamDialog = false
             }
         )
+    }
+}
+
+
+@Composable
+private fun SettingsPanel(
+    themeColor: Int,
+    onThemeColorChange: (Int) -> Unit,
+    darkTheme: Boolean,
+    onDarkThemeChange: (Boolean) -> Unit,
+    notificationsEnabled: Boolean,
+    onNotificationsChange: (Boolean) -> Unit,
+    reminderMinutes: Int,
+    onReminderMinutesChange: (Int) -> Unit,
+    onTestNotification: () -> Unit,
+    onTestScheduledReminder: () -> Unit
+) {
+    val context = LocalContext.current
+    val palette = listOf(
+        0xFF38BDF8.toInt() to "Голубая",
+        0xFF8B5CF6.toInt() to "Фиолетовая",
+        0xFF22C55E.toInt() to "Зелёная",
+        0xFFF97316.toInt() to "Оранжевая",
+        0xFFEC4899.toInt() to "Розовая",
+        0xFF64748B.toInt() to "Графитовая"
+    )
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Text("Настройки приложения", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        }
+        item {
+            Card {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Оформление", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (darkTheme) "Тёмная тема" else "Светлая тема")
+                        Switch(checked = darkTheme, onCheckedChange = onDarkThemeChange)
+                    }
+                    Text("Цвет акцента")
+                    palette.chunked(3).forEach { rowColors ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            rowColors.forEach { (color, label) ->
+                                Column(
+                                    Modifier.weight(1f).clickable { onThemeColorChange(color) }.padding(vertical = 4.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Box(
+                                        Modifier.size(38.dp).background(Color(color), CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (themeColor == color) Text("✓", color = Color.White, fontWeight = FontWeight.Bold)
+                                    }
+                                    Text(label, style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                    }
+                    Text("Выбранный цвет можно будет дополнительно расширить до точного выбора оттенка.")
+                }
+            }
+        }
+        item {
+            Card {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Уведомления", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Напоминания о занятиях и экзаменах")
+                            Text("Срабатывают до начала события", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = notificationsEnabled, onCheckedChange = onNotificationsChange)
+                    }
+                    Text("Напоминать за $reminderMinutes минут")
+                    Slider(
+                        value = reminderMinutes.toFloat(),
+                        onValueChange = { onReminderMinutesChange((it / 5f).toInt() * 5) },
+                        valueRange = 5f..60f,
+                        steps = 10,
+                        enabled = notificationsEnabled
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("5 минут", style = MaterialTheme.typography.labelSmall)
+                        Text("60 минут", style = MaterialTheme.typography.labelSmall)
+                    }
+                    Button(onClick = onTestNotification, modifier = Modifier.fillMaxWidth()) {
+                        Text("Отправить тестовое уведомление")
+                    }
+                    OutlinedButton(
+                        onClick = onTestScheduledReminder,
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = notificationsEnabled
+                    ) {
+                        Text("Проверить напоминание через 2 минуты")
+                    }
+                    Text(
+                        "Для доставки уведомлений Android должен разрешить их в системных настройках. На некоторых устройствах энергосбережение может задерживать напоминания.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+        item {
+            Card {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("О приложении", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Расписание • ГМУ-О-23/1")
+                    Text("Настройки сохраняются на этом устройстве.", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
     }
 }
 

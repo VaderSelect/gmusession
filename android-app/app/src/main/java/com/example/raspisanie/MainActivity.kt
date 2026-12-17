@@ -166,12 +166,11 @@ fun RaspisanieApp() {
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) {
-            val mimeType = context.contentResolver.getType(uri).orEmpty()
-            val parsed = if (mimeType == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") {
-                XlsxScheduleImporter.read(context, uri, semesterStartMonday, selectedWeek = selectedWeek)
-            } else {
-                parseScheduleCsvFromUri(context, uri, semesterStartMonday)
-            }
+            val xlsxParsed = XlsxScheduleImporter.read(
+                context, uri, semesterStartMonday, selectedWeek = selectedWeek
+            )
+            val parsed = if (xlsxParsed.isNotEmpty()) xlsxParsed
+                else parseScheduleCsvFromUri(context, uri, semesterStartMonday)
             if (parsed.isNotEmpty()) {
                 val importingExams = parsed.all { it.type == ScheduleEntryType.EXAM }
                 val replaced = scheduleItems.filterNot {

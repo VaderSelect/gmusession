@@ -262,6 +262,8 @@ fun RaspisanieApp(
 
     var showAddExamDialog by remember { mutableStateOf(false) }
     var showAddLessonDialog by remember { mutableStateOf(false) }
+    var editingLesson by remember { mutableStateOf<ScheduleItem?>(null) }
+    var deletingLesson by remember { mutableStateOf<ScheduleItem?>(null) }
     var showAddTaskDialog by remember { mutableStateOf(false) }
     var showResetScheduleDialog by remember { mutableStateOf(false) }
     var importedFilesCount by remember { mutableStateOf(AppStorage.loadImportedFilesCount(context)) }
@@ -554,7 +556,9 @@ fun RaspisanieApp(
                                 ScheduleCard(
                                     item = item,
                                     dateText = item.date.format(dateFormatter),
-                                    timeText = "${item.startTime.format(timeFormatter)} – ${item.endTime.format(timeFormatter)}"
+                                    timeText = "${item.startTime.format(timeFormatter)} – ${item.endTime.format(timeFormatter)}",
+                                    onEdit = { editingLesson = item },
+                                    onDelete = { deletingLesson = item }
                                 )
                             }
                         }
@@ -890,27 +894,45 @@ fun RaspisanieApp(
         )
     }
 
-    if (showAddLessonDialog) {
+    if (showAddLessonDialog || editingLesson != null) {
+        val editing = editingLesson
         AddLessonDialog(
             defaultDate = today.with(DayOfWeek.MONDAY),
-            onDismiss = { showAddLessonDialog = false },
+            initialItem = editing,
+            onDismiss = { showAddLessonDialog = false; editingLesson = null },
             onSave = { title, room, date, start, end, week ->
-                val nextId = (scheduleItems.maxOfOrNull { it.id } ?: 0L) + 1L
-                scheduleItems = scheduleItems + ScheduleItem(
-                    id = nextId,
-                    weekType = week,
-                    dayOfWeek = date.dayOfWeek,
-                    date = date,
-                    startTime = start,
-                    endTime = end,
-                    title = title,
-                    roomOrNote = room,
-                    type = ScheduleEntryType.LESSON,
-                    groupName = selectedGroup,
-                    source = "MANUAL"
-                )
+                if (editing != null) {
+                    scheduleItems = scheduleItems.map { item ->
+                        if (item.id == editing.id && item.groupName == editing.groupName) item.copy(
+                            weekType = week, dayOfWeek = date.dayOfWeek, date = date,
+                            startTime = start, endTime = end, title = title, roomOrNote = room
+                        ) else item
+                    }
+                } else {
+                    val nextId = (scheduleItems.maxOfOrNull { it.id } ?: 0L) + 1L
+                    scheduleItems = scheduleItems + ScheduleItem(
+                        id = nextId, weekType = week, dayOfWeek = date.dayOfWeek, date = date,
+                        startTime = start, endTime = end, title = title, roomOrNote = room,
+                        type = ScheduleEntryType.LESSON, groupName = selectedGroup, source = "MANUAL"
+                    )
+                }
                 showAddLessonDialog = false
+                editingLesson = null
             }
+        )
+    }
+
+    if (deletingLesson != null) {
+        val deleting = deletingLesson!!
+        AlertDialog(
+            onDismissRequest = { deletingLesson = null },
+            title = { Text("Удалить занятие?") },
+            text = { Text("«${deleting.title}» будет удалено из расписания Palantir. События в календаре телефона автоматически не удаляются.") },
+            confirmButton = { TextButton(onClick = {
+                scheduleItems = scheduleItems.filterNot { it.id == deleting.id && it.groupName == deleting.groupName }
+                deletingLesson = null
+            }) { Text("Удалить", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { deletingLesson = null }) { Text("Отмена") } }
         )
     }
 
@@ -1177,7 +1199,9 @@ private fun ScheduleCard(
     item: ScheduleItem,
     dateText: String,
     timeText: String,
-    isExam: Boolean = false
+    isExam: Boolean = false,
+    onEdit: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null
 ) {
     Card(
         shape = RoundedCornerShape(14.dp),
@@ -1220,6 +1244,12 @@ private fun ScheduleCard(
                     color = if (isExam) MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.82f) else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            if (onEdit != null || onDelete != null) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    if (onEdit != null) TextButton(onClick = onEdit) { Text("Изменить") }
+                    if (onDelete != null) TextButton(onClick = onDelete, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Удалить") }
+                }
+            }
         }
     }
 }
@@ -1241,18 +1271,19 @@ private fun EmptyHintCard(text: String) {
 @Composable
 private fun AddLessonDialog(
     defaultDate: LocalDate,
+    initialItem: ScheduleItem? = null,
     onDismiss: () -> Unit,
     onSave: (String, String, LocalDate, LocalTime, LocalTime, Int) -> Unit
 ) {
-    var title by remember { mutableStateOf("") }
-    var room by remember { mutableStateOf("") }
-    var dateText by remember { mutableStateOf(defaultDate.toString()) }
-    var startText by remember { mutableStateOf("09:00") }
-    var endText by remember { mutableStateOf("10:20") }
-    var week by remember { mutableIntStateOf(1) }
+    var title by remember(initialItem) { mutableStateOf(initialItem?.title.orEmpty()) }
+    var room by remember(initialItem) { mutableStateOf(initialItem?.roomOrNote.orEmpty()) }
+    var dateText by remember(initialItem) { mutableStateOf((initialItem?.date ?: defaultDate).toString()) }
+    var startText by remember(initialItem) { mutableStateOf((initialItem?.startTime ?: LocalTime.of(9, 0)).toString()) }
+    var endText by remember(initialItem) { mutableStateOf((initialItem?.endTime ?: LocalTime.of(10, 20)).toString()) }
+    var week by remember(initialItem) { mutableIntStateOf(initialItem?.weekType ?: 1) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Добавить занятие") },
+        title = { Text(if (initialItem == null) "Добавить занятие" else "Редактировать занятие") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(title, { title = it }, label = { Text("Предмет") }, singleLine = true)

@@ -6,6 +6,7 @@ run-name: Build Android APK
   push:
     branches:
       - android-app
+      - fix/reliable-android-release
   workflow_dispatch:
 
 permissions:
@@ -52,6 +53,9 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+
+      - name: Run Android unit tests
+        run: gradle -p android-app :app:testDebugUnitTest --no-daemon
 
       - name: Build debug APK
         run: gradle -p android-app :app:assembleDebug --no-daemon

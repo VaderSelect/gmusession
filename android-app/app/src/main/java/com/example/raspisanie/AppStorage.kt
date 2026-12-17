@@ -139,6 +139,7 @@ internal object AppStorage {
     }
 
     private const val KEY_SELECTED_GROUP = "selected_group"
+    private const val KEY_AVAILABLE_GROUPS = "available_groups"
     private const val KEY_THEME_COLOR = "theme_color"
     private const val KEY_DARK_THEME = "dark_theme"
     private const val KEY_NOTIFICATIONS_ENABLED = "notifications_enabled"
@@ -149,6 +150,18 @@ internal object AppStorage {
 
     fun saveSelectedGroup(context: Context, group: String) {
         prefs(context).edit().putString(KEY_SELECTED_GROUP, group).apply()
+    }
+
+    fun loadGroups(context: Context): List<String> = runCatching {
+        val raw = prefs(context).getString(KEY_AVAILABLE_GROUPS, null) ?: return emptyList()
+        val array = JSONArray(raw)
+        buildList { for (i in 0 until array.length()) add(array.getString(i)) }
+    }.getOrElse { emptyList() }
+
+    fun saveGroups(context: Context, groups: List<String>) {
+        val array = JSONArray()
+        groups.distinct().forEach(array::put)
+        prefs(context).edit().putString(KEY_AVAILABLE_GROUPS, array.toString()).apply()
     }
 
     fun loadThemeColor(context: Context): Int =

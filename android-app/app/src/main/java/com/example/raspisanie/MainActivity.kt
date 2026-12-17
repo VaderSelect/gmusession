@@ -52,7 +52,7 @@ import androidx.compose.runtime.LaunchedEffect
  * Единый файл проекта Android-приложения «Расписание» (Jetpack Compose).
  * Включает:
  * 1. Поддержку 1-й и 2-й учебной недели, дат, чисел и времени пар.
- * 2. Загрузку таблиц расписания (CSV / экспорт из Excel .xlsx -> .csv через файл-пикер).
+ * 2. Загрузку таблиц расписания из CSV и XLSX.
  * 3. Задачи/ДЗ («что задали, что сделать») с отметкой выполнения.
  * 4. Режим сессии и добавление экзаменов с указанием даты, числа и времени.
  * 5. Синхронизацию пар и экзаменов с системным календарём Android (CalendarContract).
@@ -166,7 +166,12 @@ fun RaspisanieApp() {
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) {
-            val parsed = parseScheduleCsvFromUri(context, uri, semesterStartMonday)
+            val mimeType = context.contentResolver.getType(uri).orEmpty()
+            val parsed = if (mimeType == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") {
+                XlsxScheduleImporter.read(context, uri, semesterStartMonday)
+            } else {
+                parseScheduleCsvFromUri(context, uri, semesterStartMonday)
+            }
             if (parsed.isNotEmpty()) {
                 scheduleItems = (scheduleItems + parsed).distinctBy { "${it.weekType}_${it.date}_${it.startTime}_${it.title}" }
                 importedFilesCount += 1
@@ -216,7 +221,12 @@ fun RaspisanieApp() {
                     }
                 },
                 actions = {
-                    IconButton(onClick = { filePickerLauncher.launch(arrayOf("text/*", "application/vnd.ms-excel", "application/csv")) }) {
+                    IconButton(onClick = { filePickerLauncher.launch(arrayOf(
+                            "text/*",
+                            "application/vnd.ms-excel",
+                            "application/csv",
+                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                        )) }) {
                         Icon(Icons.Default.FileUpload, contentDescription = "Загрузить таблицу расписания")
                     }
                     IconButton(onClick = { triggerCalendarSync() }) {

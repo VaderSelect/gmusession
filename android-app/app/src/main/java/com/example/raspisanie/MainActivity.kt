@@ -73,6 +73,11 @@ enum class ScheduleEntryType {
     EXAM
 }
 
+enum class AssessmentType {
+    EXAM,
+    CREDIT
+}
+
 data class ScheduleItem(
     val id: Long,
     val weekType: Int, // 1 или 2 неделя
@@ -83,7 +88,10 @@ data class ScheduleItem(
     val title: String,
     val roomOrNote: String = "",
     val type: ScheduleEntryType = ScheduleEntryType.LESSON,
-    val calendarEventId: Long? = null
+    val calendarEventId: Long? = null,
+    val groupName: String = "",
+    val assessmentType: AssessmentType = AssessmentType.EXAM,
+    val result: String? = null
 )
 
 data class HomeworkTask(
@@ -153,6 +161,9 @@ fun RaspisanieTheme(
 fun RaspisanieApp(
     themeColor: Int,
     onThemeColorChange: (Int) -> Unit,
+    selectedGroup: String,
+    availableGroups: List<String>,
+    onSelectGroup: (String) -> Unit,
     darkTheme: Boolean,
     onDarkThemeChange: (Boolean) -> Unit
 ) {
@@ -165,6 +176,11 @@ fun RaspisanieApp(
     }
 
     var selectedWeek by remember { mutableStateOf(AppStorage.loadSelectedWeek(context)) }
+    var selectedGroup by remember { mutableStateOf(AppStorage.loadSelectedGroup(context)) }
+    var availableGroups by remember { mutableStateOf(AppStorage.loadGroups(context)) }
+    var showGroupPicker by remember { mutableStateOf(false) }
+    var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
+    var editingResultFor by remember { mutableStateOf<ScheduleItem?>(null) }
     var sessionMode by remember { mutableStateOf(AppStorage.loadSessionMode(context)) }
     var selectedTab by remember { mutableStateOf(0) } // 0: Расписание, 1: Задания/ДЗ, 2: Экзамены/Сессия
 
@@ -181,6 +197,8 @@ fun RaspisanieApp(
     LaunchedEffect(semesterStartMonday) { AppStorage.saveSemesterStart(context, semesterStartMonday) }
     LaunchedEffect(selectedWeek) { AppStorage.saveSelectedWeek(context, selectedWeek) }
     LaunchedEffect(sessionMode) { AppStorage.saveSessionMode(context, sessionMode) }
+    LaunchedEffect(selectedGroup) { AppStorage.saveSelectedGroup(context, selectedGroup) }
+    LaunchedEffect(availableGroups) { AppStorage.saveGroups(context, availableGroups) }
 
     var showAddExamDialog by remember { mutableStateOf(false) }
     var showAddTaskDialog by remember { mutableStateOf(false) }
@@ -224,35 +242,44 @@ fun RaspisanieApp(
         }
     }
 
-    // Выбор файла расписания (CSV / таблица, сохранённая из Excel)
+    fun importScheduleForGroup(uri: Uri, group: String) {
+        val xlsxParsed = XlsxScheduleImporter.read(
+            context, uri, semesterStartMonday, groupName = group, selectedWeek = selectedWeek
+        )
+        val parsed = if (xlsxParsed.isNotEmpty()) xlsxParsed
+            else parseScheduleCsvFromUri(context, uri, semesterStartMonday).map { it.copy(groupName = group) }
+        if (parsed.isNotEmpty()) {
+            val importingExams = parsed.all { it.type == ScheduleEntryType.EXAM }
+            val replaced = scheduleItems.filterNot {
+                it.groupName == group && (
+                    if (importingExams) it.type == ScheduleEntryType.EXAM
+                    else it.type == ScheduleEntryType.LESSON && it.weekType == selectedWeek
+                )
+            }
+            scheduleItems = (replaced + parsed).distinctBy { "${it.groupName}_${it.type}_${it.weekType}_${it.date}_${it.startTime}_${it.title}" }
+            importedFilesCount += 1
+            Toast.makeText(context, "Группа $group: загружено записей: ${parsed.size}", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(context, "Не удалось найти занятия для группы $group в выбранном файле.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    // Выбор файла расписания (CSV / XLSX); список групп берётся из заголовков Excel.
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) {
-            val xlsxParsed = XlsxScheduleImporter.read(
-                context, uri, semesterStartMonday, selectedWeek = selectedWeek
-            )
-            val parsed = if (xlsxParsed.isNotEmpty()) xlsxParsed
-                else parseScheduleCsvFromUri(context, uri, semesterStartMonday)
-            if (parsed.isNotEmpty()) {
-                val importingExams = parsed.all { it.type == ScheduleEntryType.EXAM }
-                val replaced = scheduleItems.filterNot {
-                    if (importingExams) it.type == ScheduleEntryType.EXAM
-                    else it.type == ScheduleEntryType.LESSON && it.weekType == selectedWeek
+            val groups = XlsxScheduleImporter.availableGroups(context, uri)
+            if (groups.isNotEmpty()) {
+                availableGroups = groups
+                if (selectedGroup !in groups) {
+                    pendingImportUri = uri
+                    showGroupPicker = true
+                } else {
+                    importScheduleForGroup(uri, selectedGroup)
                 }
-                scheduleItems = (replaced + parsed).distinctBy { "${it.type}_${it.weekType}_${it.date}_${it.startTime}_${it.title}" }
-                importedFilesCount += 1
-                Toast.makeText(
-                    context,
-                    "Загружено записей: ${parsed.size} (файлов: $importedFilesCount)",
-                    Toast.LENGTH_SHORT
-                ).show()
             } else {
-                Toast.makeText(
-                    context,
-                    "Формат CSV: Неделя(1/2);День(ПН-ВС);Дата(ГГГГ-ММ-ДД);Начало(ЧЧ:ММ);Конец(ЧЧ:ММ);Предмет;Аудитория",
-                    Toast.LENGTH_LONG
-                ).show()
+                importScheduleForGroup(uri, selectedGroup)
             }
         }
     }
@@ -280,7 +307,7 @@ fun RaspisanieApp(
                     Column {
                         Text("Расписание", fontWeight = FontWeight.ExtraBold)
                         Text(
-                            text = "Группа ГМУ-О-23/1 • " +
+                            text = "Группа $selectedGroup • " +
                                 (if (sessionMode) "Сессия" else "Неделя $selectedWeek") +
                                 " • Таблиц: $importedFilesCount",
                             style = MaterialTheme.typography.labelSmall,
@@ -384,7 +411,7 @@ fun RaspisanieApp(
             when (selectedTab) {
                 0 -> {
                     val filtered = scheduleItems
-                        .filter { it.type == ScheduleEntryType.LESSON && it.weekType == selectedWeek }
+                        .filter { (it.groupName.isBlank() || it.groupName == selectedGroup) && it.type == ScheduleEntryType.LESSON && it.weekType == selectedWeek }
                         .sortedWith(compareBy({ it.date }, { it.startTime }))
 
                     val nextClass = filtered.firstOrNull {
@@ -503,7 +530,7 @@ fun RaspisanieApp(
 
                 2 -> {
                     val exams = scheduleItems
-                        .filter { it.type == ScheduleEntryType.EXAM }
+                        .filter { (it.groupName.isBlank() || it.groupName == selectedGroup) && it.type == ScheduleEntryType.EXAM }
                         .sortedWith(compareBy({ it.date }, { it.startTime }))
 
                     Row(
@@ -531,12 +558,31 @@ fun RaspisanieApp(
                             modifier = Modifier.weight(1f)
                         ) {
                             items(exams, key = { it.id }) { exam ->
-                                ScheduleCard(
-                                    item = exam,
-                                    dateText = exam.date.format(dateFormatter),
-                                    timeText = "Приходить к ${exam.startTime.format(timeFormatter)} (до ${exam.endTime.format(timeFormatter)})",
-                                    isExam = true
-                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    ScheduleCard(
+                                        item = exam,
+                                        dateText = exam.date.format(dateFormatter),
+                                        timeText = "Приходить к ${exam.startTime.format(timeFormatter)} (до ${exam.endTime.format(timeFormatter)})",
+                                        isExam = true
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = when {
+                                                exam.result.isNullOrBlank() -> "Результат не указан"
+                                                else -> "Результат: ${exam.result}"
+                                            },
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        OutlinedButton(onClick = { editingResultFor = exam }) {
+                                            Text(if (exam.result.isNullOrBlank()) "Внести результат" else "Изменить результат")
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -546,6 +592,9 @@ fun RaspisanieApp(
                         modifier = Modifier.weight(1f),
                         themeColor = themeColor,
                         onThemeColorChange = onThemeColorChange,
+                        selectedGroup = selectedGroup,
+                        availableGroups = availableGroups,
+                        onSelectGroup = { selectedGroup = it },
                         darkTheme = darkTheme,
                         onDarkThemeChange = onDarkThemeChange,
                         notificationsEnabled = notificationsEnabled,
@@ -578,6 +627,44 @@ fun RaspisanieApp(
                 }
             }
         }
+    }
+
+    if (showGroupPicker) {
+        AlertDialog(
+            onDismissRequest = { showGroupPicker = false; pendingImportUri = null },
+            title = { Text("Выберите учебную группу") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("В таблице найдены группы. Выберите свою — расписание будет загружено именно для неё.")
+                    availableGroups.take(18).forEach { group ->
+                        TextButton(
+                            onClick = {
+                                selectedGroup = group
+                                showGroupPicker = false
+                                pendingImportUri?.let { importScheduleForGroup(it, group) }
+                                pendingImportUri = null
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(group) }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { showGroupPicker = false; pendingImportUri = null }) { Text("Отмена") } }
+        )
+    }
+
+    if (editingResultFor != null) {
+        val item = editingResultFor!!
+        ExamResultDialog(
+            isCredit = item.assessmentType == AssessmentType.CREDIT,
+            currentResult = item.result,
+            onDismiss = { editingResultFor = null },
+            onSave = { result ->
+                scheduleItems = scheduleItems.map { if (it.id == item.id) it.copy(result = result) else it }
+                editingResultFor = null
+            }
+        )
     }
 
     if (showResetScheduleDialog) {
@@ -657,12 +744,37 @@ private fun SettingsPanel(
         0xFFEC4899.toInt() to "Розовая",
         0xFF64748B.toInt() to "Графитовая"
     )
+    var groupMenuExpanded by remember { mutableStateOf(false) }
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
             Text("Настройки приложения", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        }
+        item {
+            Card {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Учебная группа", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Выберите группу из загруженной таблицы. Расписание и экзамены будут показываться отдельно для неё.")
+                    Box {
+                        OutlinedButton(onClick = { groupMenuExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text(selectedGroup.ifBlank { "Выбрать группу" })
+                        }
+                        DropdownMenu(expanded = groupMenuExpanded, onDismissRequest = { groupMenuExpanded = false }) {
+                            availableGroups.forEach { group ->
+                                DropdownMenuItem(
+                                    text = { Text(group) },
+                                    onClick = { onSelectGroup(group); groupMenuExpanded = false }
+                                )
+                            }
+                        }
+                    }
+                    if (availableGroups.isEmpty()) {
+                        Text("Загрузите Excel-файл расписания — приложение найдёт доступные группы автоматически.", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
         }
         item {
             Card {
@@ -755,12 +867,46 @@ private fun SettingsPanel(
             Card {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("О приложении", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("Расписание • ГМУ-О-23/1")
+                    Text("Расписание • $selectedGroup")
                     Text("Настройки сохраняются на этом устройстве.", style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
     }
+}
+
+@Composable
+private fun ExamResultDialog(
+    isCredit: Boolean,
+    currentResult: String?,
+    onDismiss: () -> Unit,
+    onSave: (String?) -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (isCredit) "Результат зачёта" else "Оценка за экзамен") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (isCredit) {
+                    listOf("Зачёт", "Незачёт").forEach { value ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = currentResult == value, onClick = { onSave(value) })
+                            Text(value)
+                        }
+                    }
+                } else {
+                    (2..5).reversed().forEach { value ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = currentResult == value.toString(), onClick = { onSave(value.toString()) })
+                            Text(value.toString())
+                        }
+                    }
+                }
+                TextButton(onClick = { onSave(null) }) { Text("Очистить результат") }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } }
+    )
 }
 
 @Composable

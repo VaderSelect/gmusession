@@ -1,4 +1,5 @@
 name: Build Android APK
+# Rebuild after fixing the CalendarContract access constant.
 run-name: Build Android APK
 
 "on":

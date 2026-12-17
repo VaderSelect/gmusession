@@ -1,0 +1,134 @@
+package com.example.raspisanie
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalTime
+
+/**
+ * Small local persistence layer. Data stays in the app's private preferences;
+ * no account, network access, or third-party storage is involved.
+ */
+internal object AppStorage {
+    private const val PREFS = "raspisanie_local_data"
+    private const val KEY_SCHEDULE = "schedule"
+    private const val KEY_HOMEWORK = "homework"
+    private const val KEY_SEMESTER_START = "semester_start"
+    private const val KEY_SELECTED_WEEK = "selected_week"
+    private const val KEY_SESSION_MODE = "session_mode"
+    private const val KEY_IMPORTED_FILES = "imported_files"
+
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun loadSchedule(context: Context): List<ScheduleItem> = runCatching {
+        val raw = prefs(context).getString(KEY_SCHEDULE, null) ?: return emptyList()
+        val array = JSONArray(raw)
+        buildList {
+            for (i in 0 until array.length()) {
+                val o = array.getJSONObject(i)
+                val eventId = if (o.isNull("calendarEventId")) null
+                    else o.optLong("calendarEventId").takeIf { it > 0L }
+                add(
+                    ScheduleItem(
+                        id = o.getLong("id"),
+                        weekType = o.getInt("weekType"),
+                        dayOfWeek = DayOfWeek.valueOf(o.getString("dayOfWeek")),
+                        date = LocalDate.parse(o.getString("date")),
+                        startTime = LocalTime.parse(o.getString("startTime")),
+                        endTime = LocalTime.parse(o.getString("endTime")),
+                        title = o.getString("title"),
+                        roomOrNote = o.optString("roomOrNote", ""),
+                        type = ScheduleEntryType.valueOf(o.optString("type", "LESSON")),
+                        calendarEventId = eventId
+                    )
+                )
+            }
+        }
+    }.getOrElse { emptyList() }
+
+    fun saveSchedule(context: Context, items: List<ScheduleItem>) {
+        val array = JSONArray()
+        items.forEach { item ->
+            array.put(JSONObject().apply {
+                put("id", item.id)
+                put("weekType", item.weekType)
+                put("dayOfWeek", item.dayOfWeek.name)
+                put("date", item.date.toString())
+                put("startTime", item.startTime.toString())
+                put("endTime", item.endTime.toString())
+                put("title", item.title)
+                put("roomOrNote", item.roomOrNote)
+                put("type", item.type.name)
+                if (item.calendarEventId == null) put("calendarEventId", JSONObject.NULL)
+                else put("calendarEventId", item.calendarEventId)
+            })
+        }
+        prefs(context).edit().putString(KEY_SCHEDULE, array.toString()).apply()
+    }
+
+    fun loadHomework(context: Context): List<HomeworkTask> = runCatching {
+        val raw = prefs(context).getString(KEY_HOMEWORK, null) ?: return emptyList()
+        val array = JSONArray(raw)
+        buildList {
+            for (i in 0 until array.length()) {
+                val o = array.getJSONObject(i)
+                add(
+                    HomeworkTask(
+                        id = o.getLong("id"),
+                        subject = o.getString("subject"),
+                        description = o.getString("description"),
+                        dueDate = LocalDate.parse(o.getString("dueDate")),
+                        isDone = o.optBoolean("isDone", false)
+                    )
+                )
+            }
+        }
+    }.getOrElse { emptyList() }
+
+    fun saveHomework(context: Context, tasks: List<HomeworkTask>) {
+        val array = JSONArray()
+        tasks.forEach { task ->
+            array.put(JSONObject().apply {
+                put("id", task.id)
+                put("subject", task.subject)
+                put("description", task.description)
+                put("dueDate", task.dueDate.toString())
+                put("isDone", task.isDone)
+            })
+        }
+        prefs(context).edit().putString(KEY_HOMEWORK, array.toString()).apply()
+    }
+
+    fun loadSemesterStart(context: Context): LocalDate? =
+        prefs(context).getString(KEY_SEMESTER_START, null)?.let {
+            runCatching { LocalDate.parse(it) }.getOrNull()
+        }
+
+    fun saveSemesterStart(context: Context, date: LocalDate) {
+        prefs(context).edit().putString(KEY_SEMESTER_START, date.toString()).apply()
+    }
+
+    fun loadSelectedWeek(context: Context): Int =
+        prefs(context).getInt(KEY_SELECTED_WEEK, 1).coerceIn(1, 2)
+
+    fun saveSelectedWeek(context: Context, week: Int) {
+        prefs(context).edit().putInt(KEY_SELECTED_WEEK, week.coerceIn(1, 2)).apply()
+    }
+
+    fun loadSessionMode(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_SESSION_MODE, false)
+
+    fun saveSessionMode(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_SESSION_MODE, enabled).apply()
+    }
+
+    fun loadImportedFilesCount(context: Context): Int =
+        prefs(context).getInt(KEY_IMPORTED_FILES, 0).coerceAtLeast(0)
+
+    fun saveImportedFilesCount(context: Context, count: Int) {
+        prefs(context).edit().putInt(KEY_IMPORTED_FILES, count.coerceAtLeast(0)).apply()
+    }
+}

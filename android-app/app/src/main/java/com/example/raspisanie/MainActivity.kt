@@ -109,6 +109,7 @@ data class HomeworkTask(
     val description: String,
     val dueDate: LocalDate,
     val details: String = "",
+    val groupName: String = "",
     val isDone: Boolean = false,
     val attachmentName: String? = null,
     val attachmentPath: String? = null
@@ -361,7 +362,7 @@ fun RaspisanieApp(
         if (uri != null) {
             val groups = XlsxScheduleImporter.availableGroups(context, uri)
             if (groups.isNotEmpty()) {
-                availableGroups = groups
+                availableGroups = (availableGroups + groups).distinct().sorted()
                 if (selectedGroup !in groups) {
                     pendingImportUri = uri
                     showGroupPicker = true
@@ -576,7 +577,7 @@ fun RaspisanieApp(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        items(homeworkTasks, key = { it.id }) { task ->
+                        items(homeworkTasks.filter { it.groupName.isBlank() || it.groupName == selectedGroup }, key = { it.id }) { task ->
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(16.dp),
@@ -949,7 +950,7 @@ fun RaspisanieApp(
             onSave = { subject, desc, date, details ->
                 val nextId = (homeworkTasks.maxOfOrNull { it.id } ?: 0L) + 1L
                 homeworkTasks = homeworkTasks + HomeworkTask(
-                    id = nextId, subject = subject, description = desc, dueDate = date, details = details,
+                    id = nextId, subject = subject, description = desc, dueDate = date, details = details, groupName = selectedGroup,
                     attachmentName = pendingHomeworkAttachment?.first,
                     attachmentPath = pendingHomeworkAttachment?.second
                 )

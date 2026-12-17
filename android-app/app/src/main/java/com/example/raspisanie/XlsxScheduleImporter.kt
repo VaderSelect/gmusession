@@ -2,6 +2,7 @@ package com.example.raspisanie
 
 import android.content.Context
 import android.net.Uri
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
 import java.util.zip.ZipInputStream
@@ -36,7 +37,7 @@ internal object XlsxScheduleImporter {
 
         val rowRegex = Regex("<row\\b[^>]*>(.*?)</row>", setOf(RegexOption.DOT_MATCHES_ALL))
         val cellRegex = Regex("<c\\b([^>]*)>(.*?)</c>", setOf(RegexOption.DOT_MATCHES_ALL))
-        val attrType = Regex("t=\\"([^\\"]+)\\"")
+        val attrType = Regex("""t="([^"]+)"""")
         val valueRegex = Regex("<v>(.*?)</v>", setOf(RegexOption.DOT_MATCHES_ALL))
         val inlineRegex = Regex("<t[^>]*>(.*?)</t>", setOf(RegexOption.DOT_MATCHES_ALL))
 
@@ -44,7 +45,7 @@ internal object XlsxScheduleImporter {
             val cells = mutableMapOf<Int, String>()
             cellRegex.findAll(rowMatch.groupValues[1]).forEach { cell ->
                 val attrs = cell.groupValues[1]
-                val ref = Regex("\\br=\\"([A-Z]+)[0-9]+\\"").find(attrs)?.groupValues?.get(1) ?: return@forEach
+                val ref = Regex("""\\br="([A-Z]+)[0-9]+"""").find(attrs)?.groupValues?.get(1) ?: return@forEach
                 val col = columnIndex(ref)
                 val type = attrType.find(attrs)?.groupValues?.get(1)
                 val body = cell.groupValues[2]
@@ -56,11 +57,10 @@ internal object XlsxScheduleImporter {
                 cells[col] = raw.trim()
             }
 
-            // Ignore a header row and any row without a subject.
             val week = cells[0]?.toIntOrNull()?.takeIf { it in 1..2 } ?: return@mapNotNull null
-            val dayRaw = cells[1].orEmpty()
-            val day = parseRussianDayOfWeek(dayRaw)
-            val date = parseExcelDate(cells[2].orEmpty()) ?: fallbackMonday.plusWeeks((week - 1).toLong()).with(day)
+            val day = parseDay(cells[1].orEmpty())
+            val date = parseExcelDate(cells[2].orEmpty())
+                ?: fallbackMonday.plusWeeks((week - 1).toLong()).with(day)
             val start = parseExcelTime(cells[3].orEmpty()) ?: return@mapNotNull null
             val end = parseExcelTime(cells[4].orEmpty()) ?: return@mapNotNull null
             val title = cells[5].orEmpty()
@@ -78,6 +78,17 @@ internal object XlsxScheduleImporter {
                 type = ScheduleEntryType.LESSON
             )
         }.toList()
+    }
+
+    private fun parseDay(raw: String): DayOfWeek = when (raw.trim().lowercase()) {
+        "пн", "понедельник", "mon", "monday" -> DayOfWeek.MONDAY
+        "вт", "вторник", "tue", "tuesday" -> DayOfWeek.TUESDAY
+        "ср", "среда", "wed", "wednesday" -> DayOfWeek.WEDNESDAY
+        "чт", "четверг", "thu", "thursday" -> DayOfWeek.THURSDAY
+        "пт", "пятница", "fri", "friday" -> DayOfWeek.FRIDAY
+        "сб", "суббота", "sat", "saturday" -> DayOfWeek.SATURDAY
+        "вс", "воскресенье", "sun", "sunday" -> DayOfWeek.SUNDAY
+        else -> DayOfWeek.MONDAY
     }
 
     private fun parseSharedStrings(xml: String): List<String> {
@@ -113,5 +124,4 @@ internal object XlsxScheduleImporter {
     private fun xmlDecode(value: String): String =
         value.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
             .replace("&quot;", "\"").replace("&apos;", "'")
-
 }

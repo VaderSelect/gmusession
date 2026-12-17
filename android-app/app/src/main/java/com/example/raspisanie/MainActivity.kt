@@ -1,0 +1,782 @@
+package com.example.raspisanie
+
+import android.Manifest
+import android.content.ContentUris
+import android.content.ContentValues
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Bundle
+import android.provider.CalendarContract
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.outlined.Circle
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+
+/**
+ * Единый файл проекта Android-приложения «Расписание» (Jetpack Compose).
+ * Включает:
+ * 1. Поддержку 1-й и 2-й учебной недели, дат, чисел и времени пар.
+ * 2. Загрузку таблиц расписания (CSV / экспорт из Excel .xlsx -> .csv через файл-пикер).
+ * 3. Задачи/ДЗ («что задали, что сделать») с отметкой выполнения.
+ * 4. Режим сессии и добавление экзаменов с указанием даты, числа и времени.
+ * 5. Синхронизацию пар и экзаменов с системным календарём Android (CalendarContract).
+ */
+
+enum class ScheduleEntryType {
+    LESSON,
+    EXAM
+}
+
+data class ScheduleItem(
+    val id: Long,
+    val weekType: Int, // 1 или 2 неделя
+    val dayOfWeek: DayOfWeek,
+    val date: LocalDate,
+    val startTime: LocalTime,
+    val endTime: LocalTime,
+    val title: String,
+    val roomOrNote: String = "",
+    val type: ScheduleEntryType = ScheduleEntryType.LESSON,
+    val calendarEventId: Long? = null
+)
+
+data class HomeworkTask(
+    val id: Long,
+    val subject: String,
+    val description: String,
+    val dueDate: LocalDate,
+    val isDone: Boolean = false
+)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            RaspisanieTheme {
+                RaspisanieApp()
+            }
+        }
+    }
+}
+
+@Composable
+fun RaspisanieTheme(content: @Composable () -> Unit) {
+    val colorScheme = darkColorScheme(
+        primary = Color(0xFF38BDF8),
+        secondary = Color(0xFF34D399),
+        tertiary = Color(0xFFFBBF24),
+        background = Color(0xFF090D16),
+        surface = Color(0xFF111827),
+        onPrimary = Color(0xFF04131E),
+        onBackground = Color(0xFFF8FAFC),
+        onSurface = Color(0xFFF8FAFC)
+    )
+    MaterialTheme(
+        colorScheme = colorScheme,
+        content = content
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RaspisanieApp() {
+    val context = LocalContext.current
+    val today = remember { LocalDate.now() }
+
+    // Опорный понедельник семестра для определения 1-й / 2-й недели
+    var semesterStartMonday by remember {
+        mutableStateOf(today.with(DayOfWeek.MONDAY))
+    }
+
+    var selectedWeek by remember { mutableStateOf(1) }
+    var sessionMode by remember { mutableStateOf(false) }
+    var selectedTab by remember { mutableStateOf(0) } // 0: Расписание, 1: Задания/ДЗ, 2: Экзамены/Сессия
+
+    var scheduleItems by remember {
+        mutableStateOf(createSampleSchedule(today))
+    }
+
+    var homeworkTasks by remember {
+        mutableStateOf(
+            listOf(
+                HomeworkTask(1, "Математический анализ", "Решить типовой расчет №4, задачи 1–12", today.plusDays(2), false),
+                HomeworkTask(2, "Базы данных", "Подготовить ER-диаграмму и SQL-скрипт", today.plusDays(4), false),
+                HomeworkTask(3, "Английский язык", "Выучить лексику к модулю 3 и сделать упр. 5", today.plusDays(1), true)
+            )
+        )
+    }
+
+    var showAddExamDialog by remember { mutableStateOf(false) }
+    var showAddTaskDialog by remember { mutableStateOf(false) }
+    var importedFilesCount by remember { mutableStateOf(0) }
+
+    // Запрос разрешений на чтение/запись календаря Android
+    val calendarPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val granted = grants[Manifest.permission.WRITE_CALENDAR] == true &&
+            grants[Manifest.permission.READ_CALENDAR] == true
+        if (granted) {
+            scheduleItems = syncScheduleWithAndroidCalendar(context, scheduleItems)
+            Toast.makeText(context, "Расписание синхронизировано с календарём телефона", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(context, "Нужен доступ к календарю для синхронизации", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // Выбор файла расписания (CSV / таблица, сохранённая из Excel)
+    val filePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val parsed = parseScheduleCsvFromUri(context, uri, semesterStartMonday)
+            if (parsed.isNotEmpty()) {
+                scheduleItems = (scheduleItems + parsed).distinctBy { "${it.weekType}_${it.date}_${it.startTime}_${it.title}" }
+                importedFilesCount += 1
+                Toast.makeText(
+                    context,
+                    "Загружено записей: ${parsed.size} (файлов: $importedFilesCount)",
+                    Toast.LENGTH_SHORT
+                ).show()
+            } else {
+                Toast.makeText(
+                    context,
+                    "Формат CSV: Неделя(1/2);День(ПН-ВС);Дата(ГГГГ-ММ-ДД);Начало(ЧЧ:ММ);Конец(ЧЧ:ММ);Предмет;Аудитория",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    fun triggerCalendarSync() {
+        val hasRead = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
+        val hasWrite = ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED
+        if (hasRead && hasWrite) {
+            scheduleItems = syncScheduleWithAndroidCalendar(context, scheduleItems)
+            Toast.makeText(context, "Синхронизировано с календарём Android", Toast.LENGTH_SHORT).show()
+        } else {
+            calendarPermissionLauncher.launch(
+                arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
+            )
+        }
+    }
+
+    val dateFormatter = remember { DateTimeFormatter.ofPattern("dd.MM.yyyy (EE)") }
+    val timeFormatter = remember { DateTimeFormatter.ofPattern("HH:mm") }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text("Расписание", fontWeight = FontWeight.ExtraBold)
+                        Text(
+                            text = if (sessionMode) "Режим сессии • Загружено таблиц: $importedFilesCount"
+                            else "Неделя $selectedWeek • Загружено таблиц: $importedFilesCount",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { filePickerLauncher.launch(arrayOf("text/*", "application/vnd.ms-excel", "application/csv")) }) {
+                        Icon(Icons.Default.FileUpload, contentDescription = "Загрузить таблицу расписания")
+                    }
+                    IconButton(onClick = { triggerCalendarSync() }) {
+                        Icon(Icons.Default.CalendarMonth, contentDescription = "Синхронизировать с календарём")
+                    }
+                }
+            )
+        },
+        floatingActionButton = {
+            if (selectedTab == 1) {
+                FloatingActionButton(onClick = { showAddTaskDialog = true }) {
+                    Icon(Icons.Default.Add, contentDescription = "Добавить задание")
+                }
+            } else if (selectedTab == 2 || sessionMode) {
+                FloatingActionButton(onClick = { showAddExamDialog = true }) {
+                    Icon(Icons.Default.Add, contentDescription = "Добавить экзамен")
+                }
+            }
+        },
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(
+                    selected = selectedTab == 0,
+                    onClick = { selectedTab = 0 },
+                    icon = { Icon(Icons.Default.CalendarMonth, contentDescription = null) },
+                    label = { Text("Пары") }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 1,
+                    onClick = { selectedTab = 1 },
+                    icon = { Icon(Icons.Default.CheckCircle, contentDescription = null) },
+                    label = { Text("Что задали") }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 2,
+                    onClick = { selectedTab = 2 },
+                    icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                    label = { Text("Сессия") }
+                )
+            }
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Панель выбора 1 / 2 недели и режима сессии
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FilterChip(
+                    selected = !sessionMode && selectedWeek == 1,
+                    onClick = { sessionMode = false; selectedWeek = 1 },
+                    label = { Text("1-я неделя") }
+                )
+                FilterChip(
+                    selected = !sessionMode && selectedWeek == 2,
+                    onClick = { sessionMode = false; selectedWeek = 2 },
+                    label = { Text("2-я неделя") }
+                )
+                FilterChip(
+                    selected = sessionMode,
+                    onClick = {
+                        sessionMode = !sessionMode
+                        if (sessionMode) selectedTab = 2
+                    },
+                    label = { Text("Экзаменационная неделя") }
+                )
+            }
+
+            when (selectedTab) {
+                0 -> {
+                    val filtered = scheduleItems
+                        .filter { it.type == ScheduleEntryType.LESSON && it.weekType == selectedWeek }
+                        .sortedWith(compareBy({ it.date }, { it.startTime }))
+
+                    Button(
+                        onClick = { triggerCalendarSync() },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Default.CalendarMonth, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Синхронизировать расписание с календарём телефона")
+                    }
+
+                    if (filtered.isEmpty()) {
+                        EmptyHintCard("На выбранной неделе записей пока нет. Нажмите иконку загрузки сверху, чтобы добавить файл таблицы.")
+                    } else {
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            items(filtered, key = { it.id }) { item ->
+                                ScheduleCard(
+                                    item = item,
+                                    dateText = item.date.format(dateFormatter),
+                                    timeText = "${item.startTime.format(timeFormatter)} – ${item.endTime.format(timeFormatter)}"
+                                )
+                            }
+                        }
+                    }
+                }
+
+                1 -> {
+                    Text(
+                        text = "Что задали и что нужно сделать:",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        items(homeworkTasks, key = { it.id }) { task ->
+                            Card(
+                                shape = RoundedCornerShape(14.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            homeworkTasks = homeworkTasks.map {
+                                                if (it.id == task.id) it.copy(isDone = !it.isDone) else it
+                                            }
+                                        }
+                                        .padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = if (task.isDone) Icons.Filled.CheckCircle else Icons.Outlined.Circle,
+                                        contentDescription = null,
+                                        tint = if (task.isDone) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = task.subject,
+                                            fontWeight = FontWeight.Bold,
+                                            textDecoration = if (task.isDone) TextDecoration.LineThrough else TextDecoration.None
+                                        )
+                                        Text(
+                                            text = task.description,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            textDecoration = if (task.isDone) TextDecoration.LineThrough else TextDecoration.None
+                                        )
+                                        Text(
+                                            text = "Срок: ${task.dueDate.format(dateFormatter)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.tertiary
+                                        )
+                                    }
+                                    IconButton(onClick = {
+                                        homeworkTasks = homeworkTasks.filterNot { it.id == task.id }
+                                    }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Удалить задание")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                2 -> {
+                    val exams = scheduleItems
+                        .filter { it.type == ScheduleEntryType.EXAM }
+                        .sortedWith(compareBy({ it.date }, { it.startTime }))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Экзамены и сессия",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Button(onClick = { showAddExamDialog = true }) {
+                            Icon(Icons.Default.Add, contentDescription = null)
+                            Spacer(Modifier.width(4.dp))
+                            Text("Добавить экзамен")
+                        }
+                    }
+
+                    if (exams.isEmpty()) {
+                        EmptyHintCard("Экзамены пока не добавлены. Нажмите «Добавить экзамен», чтобы указать дату, число и время прихода.")
+                    } else {
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            items(exams, key = { it.id }) { exam ->
+                                ScheduleCard(
+                                    item = exam,
+                                    dateText = exam.date.format(dateFormatter),
+                                    timeText = "Приходить к ${exam.startTime.format(timeFormatter)} (до ${exam.endTime.format(timeFormatter)})",
+                                    isExam = true
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showAddTaskDialog) {
+        AddHomeworkDialog(
+            defaultDate = today.plusDays(1),
+            onDismiss = { showAddTaskDialog = false },
+            onSave = { subject, desc, date ->
+                val nextId = (homeworkTasks.maxOfOrNull { it.id } ?: 0L) + 1L
+                homeworkTasks = homeworkTasks + HomeworkTask(nextId, subject, desc, date, false)
+                showAddTaskDialog = false
+            }
+        )
+    }
+
+    if (showAddExamDialog) {
+        AddExamDialog(
+            defaultDate = today.plusDays(7),
+            onDismiss = { showAddExamDialog = false },
+            onSave = { title, room, date, startTime, endTime ->
+                val nextId = (scheduleItems.maxOfOrNull { it.id } ?: 0L) + 1L
+                val weekNum = (((ChronoUnit.WEEKS.between(semesterStartMonday, date).toInt()) % 2) + 2) % 2 + 1
+                scheduleItems = scheduleItems + ScheduleItem(
+                    id = nextId,
+                    weekType = weekNum,
+                    dayOfWeek = date.dayOfWeek,
+                    date = date,
+                    startTime = startTime,
+                    endTime = endTime,
+                    title = title,
+                    roomOrNote = room,
+                    type = ScheduleEntryType.EXAM
+                )
+                showAddExamDialog = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun ScheduleCard(
+    item: ScheduleItem,
+    dateText: String,
+    timeText: String,
+    isExam: Boolean = false
+) {
+    Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isExam) Color(0xFF271C12) else MaterialTheme.colorScheme.surface
+        )
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = dateText,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (isExam) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = if (item.calendarEventId != null) "В календаре ✓" else "Не синхронизировано",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (item.calendarEventId != null) MaterialTheme.colorScheme.secondary else Color.Gray
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = if (isExam) "Экзамен: ${item.title}" else item.title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Время: $timeText",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            if (item.roomOrNote.isNotBlank()) {
+                Text(
+                    text = "Аудитория / заметка: ${item.roomOrNote}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.LightGray
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyHintCard(text: String) {
+    Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Text(
+            text = text,
+            modifier = Modifier.padding(16.dp),
+            style = MaterialTheme.typography.bodyMedium
+        )
+    }
+}
+
+@Composable
+private fun AddHomeworkDialog(
+    defaultDate: LocalDate,
+    onDismiss: () -> Unit,
+    onSave: (String, String, LocalDate) -> Unit
+) {
+    var subject by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+    var dateStr by remember { mutableStateOf(defaultDate.toString()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Что задали / что сделать") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = subject,
+                    onValueChange = { subject = it },
+                    label = { Text("Предмет") },
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = { Text("Задание") }
+                )
+                OutlinedTextField(
+                    value = dateStr,
+                    onValueChange = { dateStr = it },
+                    label = { Text("Дата (ГГГГ-ММ-ДД)") },
+                    singleLine = true
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                if (subject.isNotBlank() && description.isNotBlank()) {
+                    val parsedDate = runCatching { LocalDate.parse(dateStr.trim()) }.getOrDefault(defaultDate)
+                    onSave(subject.trim(), description.trim(), parsedDate)
+                }
+            }) { Text("Сохранить") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Отмена") }
+        }
+    )
+}
+
+@Composable
+private fun AddExamDialog(
+    defaultDate: LocalDate,
+    onDismiss: () -> Unit,
+    onSave: (String, String, LocalDate, LocalTime, LocalTime) -> Unit
+) {
+    var title by remember { mutableStateOf("") }
+    var room by remember { mutableStateOf("") }
+    var dateStr by remember { mutableStateOf(defaultDate.toString()) }
+    var startStr by remember { mutableStateOf("09:00") }
+    var endStr by remember { mutableStateOf("12:00") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Добавить экзамен (сессия)") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Название экзамена") },
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = room,
+                    onValueChange = { room = it },
+                    label = { Text("Аудитория / к скольки приходить") },
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = dateStr,
+                    onValueChange = { dateStr = it },
+                    label = { Text("Дата и число (ГГГГ-ММ-ДД)") },
+                    singleLine = true
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = startStr,
+                        onValueChange = { startStr = it },
+                        label = { Text("Начало (ЧЧ:ММ)") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = endStr,
+                        onValueChange = { endStr = it },
+                        label = { Text("Конец (ЧЧ:ММ)") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                if (title.isNotBlank()) {
+                    val d = runCatching { LocalDate.parse(dateStr.trim()) }.getOrDefault(defaultDate)
+                    val s = runCatching { LocalTime.parse(startStr.trim()) }.getOrDefault(LocalTime.of(9, 0))
+                    val e = runCatching { LocalTime.parse(endStr.trim()) }.getOrDefault(LocalTime.of(12, 0))
+                    onSave(title.trim(), room.trim(), d, s, e)
+                }
+            }) { Text("Добавить") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Отмена") }
+        }
+    )
+}
+
+private fun createSampleSchedule(baseDate: LocalDate): List<ScheduleItem> {
+    val monday = baseDate.with(DayOfWeek.MONDAY)
+    return listOf(
+        ScheduleItem(1, 1, DayOfWeek.MONDAY, monday, LocalTime.of(9, 0), LocalTime.of(10, 35), "Математический анализ", "Ауд. 302"),
+        ScheduleItem(2, 1, DayOfWeek.MONDAY, monday, LocalTime.of(10, 50), LocalTime.of(12, 25), "Базы данных", "Ауд. 114"),
+        ScheduleItem(3, 1, DayOfWeek.WEDNESDAY, monday.plusDays(2), LocalTime.of(13, 0), LocalTime.of(14, 35), "Английский язык", "Ауд. 205"),
+        ScheduleItem(4, 2, DayOfWeek.MONDAY, monday.plusWeeks(1), LocalTime.of(9, 0), LocalTime.of(10, 35), "Операционные системы", "Ауд. 410"),
+        ScheduleItem(5, 2, DayOfWeek.FRIDAY, monday.plusWeeks(1).plusDays(4), LocalTime.of(10, 50), LocalTime.of(12, 25), "Проектный практикум", "Лаб. 12")
+    )
+}
+
+/**
+ * Парсит табличный CSV-файл (сохранённый из Excel) с колонками:
+ * Неделя(1/2);День(ПН-ВС);Дата(ГГГГ-ММ-ДД);Начало(ЧЧ:ММ);Конец(ЧЧ:ММ);Предмет;Аудитория
+ */
+private fun parseScheduleCsvFromUri(
+    context: Context,
+    uri: Uri,
+    fallbackMonday: LocalDate
+): List<ScheduleItem> {
+    return try {
+        val stream = context.contentResolver.openInputStream(uri) ?: return emptyList()
+        BufferedReader(InputStreamReader(stream)).useLines { lines ->
+            lines.mapNotNull { raw ->
+                val line = raw.trim()
+                if (line.isEmpty() || line.startsWith("Неделя", ignoreCase = true)) return@mapNotNull null
+                val parts = line.split(";", ",").map { it.trim() }
+                if (parts.size < 6) return@mapNotNull null
+
+                val week = parts[0].toIntOrNull()?.coerceIn(1, 2) ?: 1
+                val day = parseRussianDayOfWeek(parts[1])
+                val date = runCatching { LocalDate.parse(parts[2]) }.getOrElse {
+                    fallbackMonday.plusWeeks((week - 1).toLong()).with(day)
+                }
+                val startTime = runCatching { LocalTime.parse(parts[3]) }.getOrElse { LocalTime.of(9, 0) }
+                val endTime = runCatching { LocalTime.parse(parts[4]) }.getOrElse { LocalTime.of(10, 35) }
+                val title = parts[5]
+                val room = parts.getOrElse(6) { "" }
+
+                ScheduleItem(
+                    id = System.nanoTime(),
+                    weekType = week,
+                    dayOfWeek = date.dayOfWeek,
+                    date = date,
+                    startTime = startTime,
+                    endTime = endTime,
+                    title = title,
+                    roomOrNote = room,
+                    type = ScheduleEntryType.LESSON
+                )
+            }.toList()
+        }
+    } catch (_: Exception) {
+        emptyList()
+    }
+}
+
+private fun parseRussianDayOfWeek(raw: String): DayOfWeek {
+    return when (raw.lowercase()) {
+        "пн", "понедельник", "mon" -> DayOfWeek.MONDAY
+        "вт", "вторник", "tue" -> DayOfWeek.TUESDAY
+        "ср", "среда", "wed" -> DayOfWeek.WEDNESDAY
+        "чт", "четверг", "thu" -> DayOfWeek.THURSDAY
+        "пт", "пятница", "fri" -> DayOfWeek.FRIDAY
+        "сб", "суббота", "sat" -> DayOfWeek.SATURDAY
+        "вс", "воскресенье", "sun" -> DayOfWeek.SUNDAY
+        else -> DayOfWeek.MONDAY
+    }
+}
+
+/**
+ * Создаёт или обновляет события в системном календаре Android через CalendarContract.
+ */
+private fun syncScheduleWithAndroidCalendar(
+    context: Context,
+    items: List<ScheduleItem>
+): List<ScheduleItem> {
+    val calendarId = findWritableCalendarId(context) ?: return items
+    val zone = ZoneId.systemDefault()
+
+    return items.map { item ->
+        val startMillis = LocalDateTime.of(item.date, item.startTime).atZone(zone).toInstant().toEpochMilli()
+        val endMillis = LocalDateTime.of(item.date, item.endTime).atZone(zone).toInstant().toEpochMilli()
+        val prefix = if (item.type == ScheduleEntryType.EXAM) "[Экзамен] " else "[Нед. ${item.weekType}] "
+
+        val values = ContentValues().apply {
+            put(CalendarContract.Events.CALENDAR_ID, calendarId)
+            put(CalendarContract.Events.TITLE, "$prefix${item.title}")
+            put(CalendarContract.Events.DESCRIPTION, "Расписание • Неделя ${item.weekType}")
+            put(CalendarContract.Events.EVENT_LOCATION, item.roomOrNote)
+            put(CalendarContract.Events.DTSTART, startMillis)
+            put(CalendarContract.Events.DTEND, endMillis)
+            put(CalendarContract.Events.EVENT_TIMEZONE, zone.id)
+        }
+
+        val existingId = item.calendarEventId
+        val updatedEventId = if (existingId != null) {
+            val updateUri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, existingId)
+            val rows = context.contentResolver.update(updateUri, values, null, null)
+            if (rows > 0) existingId else insertCalendarEvent(context, values)
+        } else {
+            insertCalendarEvent(context, values)
+        }
+
+        item.copy(calendarEventId = updatedEventId)
+    }
+}
+
+private fun findWritableCalendarId(context: Context): Long? {
+    val projection = arrayOf(
+        CalendarContract.Calendars._ID,
+        CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL
+    )
+    context.contentResolver.query(
+        CalendarContract.Calendars.CONTENT_URI,
+        projection,
+        "${CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL} >= ?",
+        arrayOf(CalendarContract.Calendars.CALLEX_CONTRIBUTOR.toString()),
+        null
+    )?.use { cursor ->
+        val idIdx = cursor.getColumnIndex(CalendarContract.Calendars._ID)
+        while (cursor.moveToNext()) {
+            if (idIdx >= 0) return cursor.getLong(idIdx)
+        }
+    }
+    return null
+}
+
+private fun insertCalendarEvent(context: Context, values: ContentValues): Long? {
+    val uri = context.contentResolver.insert(CalendarContract.Events.CONTENT_URI, values) ?: return null
+    return ContentUris.parseId(uri)
+}

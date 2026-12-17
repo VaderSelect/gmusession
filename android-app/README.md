@@ -21,3 +21,5 @@ GitHub Actions собирает debug APK автоматически при из
 
 
 Build workflow configured for the hosted Android SDK.
+
+Build configuration refreshed.

@@ -99,7 +99,8 @@ data class ScheduleItem(
     val calendarEventId: Long? = null,
     val groupName: String = "",
     val assessmentType: AssessmentType = AssessmentType.EXAM,
-    val result: String? = null
+    val result: String? = null,
+    val source: String = "EXCEL"
 )
 
 data class HomeworkTask(
@@ -107,6 +108,7 @@ data class HomeworkTask(
     val subject: String,
     val description: String,
     val dueDate: LocalDate,
+    val details: String = "",
     val isDone: Boolean = false,
     val attachmentName: String? = null,
     val attachmentPath: String? = null
@@ -335,13 +337,14 @@ fun RaspisanieApp(
             else parseScheduleCsvFromUri(context, uri, semesterStartMonday).map { it.copy(groupName = group) }
         if (parsed.isNotEmpty()) {
             val importingExams = parsed.all { it.type == ScheduleEntryType.EXAM }
+            val importedParsed = parsed.map { it.copy(source = "EXCEL") }
             val replaced = scheduleItems.filterNot {
-                it.groupName == group && (
+                it.groupName == group && it.source == "EXCEL" && (
                     if (importingExams) it.type == ScheduleEntryType.EXAM
                     else it.type == ScheduleEntryType.LESSON && it.weekType == selectedWeek
                 )
             }
-            scheduleItems = (replaced + parsed).distinctBy { "${it.groupName}_${it.type}_${it.weekType}_${it.date}_${it.startTime}_${it.title}" }
+            scheduleItems = (replaced + importedParsed).distinctBy { "${it.groupName}_${it.type}_${it.weekType}_${it.date}_${it.startTime}_${it.title}" }
             importedFilesCount += 1
             Toast.makeText(context, "Группа $group: загружено записей: ${parsed.size}", Toast.LENGTH_SHORT).show()
         } else {
@@ -608,6 +611,7 @@ fun RaspisanieApp(
                                             style = MaterialTheme.typography.bodyMedium,
                                             textDecoration = if (task.isDone) TextDecoration.LineThrough else TextDecoration.None
                                         )
+                                        if (task.details.isNotBlank()) Text(task.details, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         Text(
                                             text = "Срок: ${task.dueDate.format(dateFormatter)}",
                                             style = MaterialTheme.typography.labelSmall,
@@ -902,7 +906,8 @@ fun RaspisanieApp(
                     title = title,
                     roomOrNote = room,
                     type = ScheduleEntryType.LESSON,
-                    groupName = selectedGroup
+                    groupName = selectedGroup,
+                    source = "MANUAL"
                 )
                 showAddLessonDialog = false
             }
@@ -919,10 +924,10 @@ fun RaspisanieApp(
             onPickAttachment = { homeworkAttachmentPicker.launch(arrayOf("*/*")) },
             onRemoveAttachment = { pendingHomeworkAttachment = null },
             onDismiss = { showAddTaskDialog = false; pendingHomeworkAttachment = null },
-            onSave = { subject, desc, date ->
+            onSave = { subject, desc, date, details ->
                 val nextId = (homeworkTasks.maxOfOrNull { it.id } ?: 0L) + 1L
                 homeworkTasks = homeworkTasks + HomeworkTask(
-                    id = nextId, subject = subject, description = desc, dueDate = date,
+                    id = nextId, subject = subject, description = desc, dueDate = date, details = details,
                     attachmentName = pendingHomeworkAttachment?.first,
                     attachmentPath = pendingHomeworkAttachment?.second
                 )
@@ -995,8 +1000,8 @@ private fun SettingsPanel(
         item {
             Card {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Учебная группа", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("Выберите группу из загруженной таблицы. Расписание и экзамены будут показываться отдельно для неё.")
+                    Text("Профиль расписания", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Создайте отдельные профили — например, «Университет» и «Дополнительные занятия». Excel и занятия, добавленные вручную, будут объединяться внутри выбранного профиля.")
                     Box {
                         OutlinedButton(onClick = { groupMenuExpanded = true }, modifier = Modifier.fillMaxWidth()) {
                             Text(selectedGroup.ifBlank { "Выбрать группу" })
@@ -1011,14 +1016,14 @@ private fun SettingsPanel(
                         }
                     }
                     if (availableGroups.isEmpty()) {
-                        Text("Загрузите Excel-файл расписания — приложение найдёт доступные группы автоматически.", style = MaterialTheme.typography.bodySmall)
+                        Text("Можно создать профиль вручную или загрузить Excel — группы из таблицы появятся здесь автоматически.", style = MaterialTheme.typography.bodySmall)
                     }
                     OutlinedTextField(
                         value = newGroupName,
                         onValueChange = { newGroupName = it },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
-                        label = { Text("Или создать свою группу") }
+                        label = { Text("Название нового расписания") }
                     )
                     Button(
                         onClick = {
@@ -1125,7 +1130,7 @@ private fun SettingsPanel(
             Card {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("О приложении", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("Расписание • $selectedGroup")
+                    Text("Активный профиль • $selectedGroup")
                     Text("Настройки сохраняются на этом устройстве.", style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -1286,10 +1291,11 @@ private fun AddHomeworkDialog(
     onPickAttachment: () -> Unit,
     onRemoveAttachment: () -> Unit,
     onDismiss: () -> Unit,
-    onSave: (String, String, LocalDate) -> Unit
+    onSave: (String, String, LocalDate, String) -> Unit
 ) {
     var subject by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
+    var details by remember { mutableStateOf("") }
     var dateStr by remember { mutableStateOf(defaultDate.toString()) }
     var subjectMenuExpanded by remember { mutableStateOf(false) }
 
@@ -1326,6 +1332,13 @@ private fun AddHomeworkDialog(
                     maxLines = 4
                 )
                 OutlinedTextField(
+                    value = details,
+                    onValueChange = { details = it },
+                    label = { Text("Подробное описание / требования (необязательно)") },
+                    minLines = 2,
+                    maxLines = 5
+                )
+                OutlinedTextField(
                     value = dateStr,
                     onValueChange = { dateStr = it },
                     label = { Text("Срок: ГГГГ-ММ-ДД") },
@@ -1349,7 +1362,7 @@ private fun AddHomeworkDialog(
             Button(onClick = {
                 if (subject.isNotBlank() && description.isNotBlank()) {
                     val parsedDate = runCatching { LocalDate.parse(dateStr.trim()) }.getOrDefault(defaultDate)
-                    onSave(subject.trim(), description.trim(), parsedDate)
+                    onSave(subject.trim(), description.trim(), parsedDate, details.trim())
                 }
             }) { Text("Сохранить") }
         },

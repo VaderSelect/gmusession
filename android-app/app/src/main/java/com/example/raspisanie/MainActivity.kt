@@ -571,8 +571,10 @@ fun RaspisanieApp(
                     ) {
                         items(homeworkTasks, key = { it.id }) { task ->
                             Card(
-                                shape = RoundedCornerShape(14.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -582,8 +584,8 @@ fun RaspisanieApp(
                                                 if (it.id == task.id) it.copy(isDone = !it.isDone) else it
                                             }
                                         }
-                                        .padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                        .padding(horizontal = 14.dp, vertical = 16.dp),
+                                    verticalAlignment = Alignment.Top
                                 ) {
                                     Icon(
                                         imageVector = if (task.isDone) Icons.Filled.CheckCircle else Icons.Outlined.Circle,
@@ -591,9 +593,13 @@ fun RaspisanieApp(
                                         tint = if (task.isDone) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
                                     )
                                     Spacer(Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                                    ) {
                                         Text(
                                             text = task.subject,
+                                            style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold,
                                             textDecoration = if (task.isDone) TextDecoration.LineThrough else TextDecoration.None
                                         )
@@ -1171,7 +1177,7 @@ private fun ScheduleCard(
     Card(
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (isExam) Color(0xFF271C12) else MaterialTheme.colorScheme.surface
+            containerColor = if (isExam) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surface
         )
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
@@ -1182,7 +1188,7 @@ private fun ScheduleCard(
                 Text(
                     text = dateText,
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (isExam) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                    color = if (isExam) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
@@ -1206,7 +1212,7 @@ private fun ScheduleCard(
                 Text(
                     text = "Аудитория / заметка: ${item.roomOrNote}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.LightGray
+                    color = if (isExam) MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.82f) else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }

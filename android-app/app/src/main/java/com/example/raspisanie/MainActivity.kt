@@ -164,6 +164,7 @@ fun RaspisanieApp(
     selectedGroup: String,
     availableGroups: List<String>,
     onSelectGroup: (String) -> Unit,
+    onCreateGroup: (String) -> Unit,
     darkTheme: Boolean,
     onDarkThemeChange: (Boolean) -> Unit
 ) {
@@ -201,6 +202,7 @@ fun RaspisanieApp(
     LaunchedEffect(availableGroups) { AppStorage.saveGroups(context, availableGroups) }
 
     var showAddExamDialog by remember { mutableStateOf(false) }
+    var showAddLessonDialog by remember { mutableStateOf(false) }
     var showAddTaskDialog by remember { mutableStateOf(false) }
     var showResetScheduleDialog by remember { mutableStateOf(false) }
     var importedFilesCount by remember { mutableStateOf(AppStorage.loadImportedFilesCount(context)) }
@@ -336,7 +338,11 @@ fun RaspisanieApp(
             )
         },
         floatingActionButton = {
-            if (selectedTab == 1) {
+            if (selectedTab == 0) {
+                FloatingActionButton(onClick = { showAddLessonDialog = true }) {
+                    Icon(Icons.Default.Add, contentDescription = "Добавить занятие")
+                }
+            } else if (selectedTab == 1) {
                 FloatingActionButton(onClick = { showAddTaskDialog = true }) {
                     Icon(Icons.Default.Add, contentDescription = "Добавить задание")
                 }
@@ -595,6 +601,10 @@ fun RaspisanieApp(
                         selectedGroup = selectedGroup,
                         availableGroups = availableGroups,
                         onSelectGroup = { selectedGroup = it },
+                        onCreateGroup = { group ->
+                            availableGroups = (availableGroups + group).distinct().sorted()
+                            selectedGroup = group
+                        },
                         darkTheme = darkTheme,
                         onDarkThemeChange = onDarkThemeChange,
                         notificationsEnabled = notificationsEnabled,
@@ -685,6 +695,29 @@ fun RaspisanieApp(
         )
     }
 
+    if (showAddLessonDialog) {
+        AddLessonDialog(
+            defaultDate = today.with(DayOfWeek.MONDAY),
+            onDismiss = { showAddLessonDialog = false },
+            onSave = { title, room, date, start, end, week ->
+                val nextId = (scheduleItems.maxOfOrNull { it.id } ?: 0L) + 1L
+                scheduleItems = scheduleItems + ScheduleItem(
+                    id = nextId,
+                    weekType = week,
+                    dayOfWeek = date.dayOfWeek,
+                    date = date,
+                    startTime = start,
+                    endTime = end,
+                    title = title,
+                    roomOrNote = room,
+                    type = ScheduleEntryType.LESSON,
+                    groupName = selectedGroup
+                )
+                showAddLessonDialog = false
+            }
+        )
+    }
+
     if (showAddTaskDialog) {
         AddHomeworkDialog(
             defaultDate = today.plusDays(1),
@@ -748,6 +781,7 @@ private fun SettingsPanel(
         0xFF64748B.toInt() to "Графитовая"
     )
     var groupMenuExpanded by remember { mutableStateOf(false) }
+    var newGroupName by remember { mutableStateOf("") }
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -776,6 +810,24 @@ private fun SettingsPanel(
                     if (availableGroups.isEmpty()) {
                         Text("Загрузите Excel-файл расписания — приложение найдёт доступные группы автоматически.", style = MaterialTheme.typography.bodySmall)
                     }
+                    OutlinedTextField(
+                        value = newGroupName,
+                        onValueChange = { newGroupName = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Или создать свою группу") }
+                    )
+                    Button(
+                        onClick = {
+                            val group = newGroupName.trim()
+                            if (group.isNotEmpty()) {
+                                onCreateGroup(group)
+                                newGroupName = ""
+                            }
+                        },
+                        enabled = newGroupName.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Создать и выбрать группу") }
                 }
             }
         }
@@ -976,6 +1028,51 @@ private fun EmptyHintCard(text: String) {
             style = MaterialTheme.typography.bodyMedium
         )
     }
+}
+
+@Composable
+private fun AddLessonDialog(
+    defaultDate: LocalDate,
+    onDismiss: () -> Unit,
+    onSave: (String, String, LocalDate, LocalTime, LocalTime, Int) -> Unit
+) {
+    var title by remember { mutableStateOf("") }
+    var room by remember { mutableStateOf("") }
+    var dateText by remember { mutableStateOf(defaultDate.toString()) }
+    var startText by remember { mutableStateOf("09:00") }
+    var endText by remember { mutableStateOf("10:20") }
+    var week by remember { mutableIntStateOf(1) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Добавить занятие") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(title, { title = it }, label = { Text("Предмет") }, singleLine = true)
+                OutlinedTextField(room, { room = it }, label = { Text("Аудитория / заметка") }, singleLine = true)
+                OutlinedTextField(dateText, { dateText = it }, label = { Text("Дата: ГГГГ-ММ-ДД") }, singleLine = true)
+                OutlinedTextField(startText, { startText = it }, label = { Text("Начало: ЧЧ:ММ") }, singleLine = true)
+                OutlinedTextField(endText, { endText = it }, label = { Text("Окончание: ЧЧ:ММ") }, singleLine = true)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Неделя:")
+                    Spacer(Modifier.width(8.dp))
+                    FilterChip(selected = week == 1, onClick = { week = 1 }, label = { Text("1") })
+                    Spacer(Modifier.width(6.dp))
+                    FilterChip(selected = week == 2, onClick = { week = 2 }, label = { Text("2") })
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                val date = runCatching { LocalDate.parse(dateText.trim()) }.getOrNull()
+                val start = runCatching { LocalTime.parse(startText.trim()) }.getOrNull()
+                val end = runCatching { LocalTime.parse(endText.trim()) }.getOrNull()
+                if (title.isNotBlank() && date != null && start != null && end != null && end.isAfter(start)) {
+                    onSave(title.trim(), room.trim(), date, start, end, week)
+                }
+            }) { Text("Сохранить") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
+    )
 }
 
 @Composable

@@ -42,7 +42,10 @@ internal object AppStorage {
                         title = o.getString("title"),
                         roomOrNote = o.optString("roomOrNote", ""),
                         type = ScheduleEntryType.valueOf(o.optString("type", "LESSON")),
-                        calendarEventId = eventId
+                        calendarEventId = eventId,
+                        groupName = o.optString("groupName", ""),
+                        assessmentType = runCatching { AssessmentType.valueOf(o.optString("assessmentType", "EXAM")) }.getOrDefault(AssessmentType.EXAM),
+                        result = o.optString("result", "").takeIf { it.isNotBlank() }
                     )
                 )
             }
@@ -64,6 +67,9 @@ internal object AppStorage {
                 put("type", item.type.name)
                 if (item.calendarEventId == null) put("calendarEventId", JSONObject.NULL)
                 else put("calendarEventId", item.calendarEventId)
+                put("groupName", item.groupName)
+                put("assessmentType", item.assessmentType.name)
+                put("result", item.result ?: "")
             })
         }
         prefs(context).edit().putString(KEY_SCHEDULE, array.toString()).apply()
@@ -132,10 +138,18 @@ internal object AppStorage {
         prefs(context).edit().putInt(KEY_IMPORTED_FILES, count.coerceAtLeast(0)).apply()
     }
 
+    private const val KEY_SELECTED_GROUP = "selected_group"
     private const val KEY_THEME_COLOR = "theme_color"
     private const val KEY_DARK_THEME = "dark_theme"
     private const val KEY_NOTIFICATIONS_ENABLED = "notifications_enabled"
     private const val KEY_REMINDER_MINUTES = "reminder_minutes"
+
+    fun loadSelectedGroup(context: Context): String =
+        prefs(context).getString(KEY_SELECTED_GROUP, "ГМУ-О-23/1").orEmpty()
+
+    fun saveSelectedGroup(context: Context, group: String) {
+        prefs(context).edit().putString(KEY_SELECTED_GROUP, group).apply()
+    }
 
     fun loadThemeColor(context: Context): Int =
         prefs(context).getInt(KEY_THEME_COLOR, 0xFF38BDF8.toInt())
